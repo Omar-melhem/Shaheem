@@ -1,5 +1,11 @@
 # SHAHM prototype — agent instructions
 
+General frontend quality, testing and audit rules (owner, 2026-11-28) apply to every task:
+@.claude/FRONTEND_QUALITY.md
+Where they overlap, the SHAHM-specific rules below win on product behaviour. Git (owner choice
+2026-11-28): work on `Omar-Shaheem` or a feature branch only — never commit or push to `main`, and
+never deploy to Vercel, without asking first.
+
 Source of truth for requirements: SHAHM-SRS-001 v1.0 (Product Owner). Labels there
 (CONFIRMED / INHERITED / PROPOSED / OPEN / PROTOTYPE) matter: never implement an
 OPEN decision as if approved — make it a labelled demo assumption with its O-xxx ID
