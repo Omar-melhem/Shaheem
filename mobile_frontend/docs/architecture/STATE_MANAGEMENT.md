@@ -61,7 +61,7 @@ D-A13, D-A20, D-A38, D-A41, D-R06, D-R07, C-33.
   (captain location, route — pickup leg only) and one
   `OrderCommandFeedback` (sending, or the typed error of the last command
   for this order). Rules: a command is offered only for its server stage;
-  one at a time; a malformed PIN sends nothing; the PIN is never stored in
+  one at a time (2026-12-02: no PIN exists any more, D-A89; `arriveAtPickup` precedes `confirmPickup`, D-A90); historical: a malformed PIN sends nothing; the PIN is never stored in
   state; each start/complete attempt keeps its operation key after an
   **unconfirmed** outcome and the action stays blocked until
   `checkCommandStatus()` reconciles (pickup/start: a fresh read;

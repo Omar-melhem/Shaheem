@@ -107,7 +107,7 @@ exists: the folder was deleted in R05.
 | `view/screens/order_history_screen` | `CompletedDeliveriesCubit`, `CompletedDeliveryTile` |
 
 The pickup verification method is replaceable at `PickupProof` +
-`ConfirmPickup` + the repository; widgets never check a PIN. PIN syntax
+`ArriveAtPickup` (2026-12-02, D-A90), `ConfirmPickup` + the repository; there is no PIN (D-A89). PIN syntax
 lives in `Validators.pickupPin` (input path), not in the domain or widgets.
 
 ### 2.1 Client revision responsibilities (2026-11-20)

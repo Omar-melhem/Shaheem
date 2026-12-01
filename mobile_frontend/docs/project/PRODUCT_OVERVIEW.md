@@ -1,6 +1,8 @@
 # SHAHM — Product Overview (for the Flutter app)
 
-**Latest focused revision (2026-11-24, D-A82/D-A83):** Home uses its new emblem and first-name greeting with no wallet shortcut; Home offer cards are accept-only. Current delivery and each own completed-order detail page show the approved customer/delivery fields. These are approved targets; source implementation remains pending in `PROJECT_STATUS.md` §0.3.
+**Latest revision (2026-12-02, D-A84–D-A99, decisions §1.6):** no pickup PIN; «وصلت للمتجر» precedes «تم الاستلام»; Merchant cancels only before the first arrival, Admin across stages, the captain never cancels or rejects (no Decline anywhere); scheduled commitments start only with the captain's «بدء الذهاب للاستلام»; dispatch starts at 3 km, max 10 km, small batches; net lifetime earnings; Admin current rating shown to the captain; Governorate → Area → Subdivision with no mandatory polygons. Project-wide docs: [`../../../docs/README.md`](../../../docs/README.md). Implementation per decision: [`../../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md`](../../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md).
+
+**Earlier focused revision (2026-11-24, D-A82/D-A83):** Home uses its new emblem and first-name greeting with no wallet shortcut; Home offer cards are accept-only. Current delivery and each own completed-order detail page show the approved customer/delivery fields. These are approved targets; source implementation remains pending in `PROJECT_STATUS.md` §0.3.
 
 The product context and business rules the Flutter app must respect. Each
 rule names its **source** and **status**. Nothing here is implemented in
@@ -70,8 +72,9 @@ Exact delivery state values:
 `dispatch_expired`.
 
 - Valid active-delivery sequence: `accepted` → `heading_to_pickup` →
-  `picked_up` (merchant gives the **order-specific four-digit pickup PIN** to
-  the captain; the server verifies it) → `on_the_way` (**separate Start
+  «وصلت للمتجر» (server records the first `pickup_arrived_at`; a field and
+  event, not a status; idempotent; D-A90) → `picked_up` (**no PIN**, D-A89
+  supersedes the former four-digit PIN) → `on_the_way` (**separate Start
   Delivery action**, explicitly retained, D-A81) → `delivered` (explicit
   captain completion command). The customer phone is **optional**: when the
   merchant supplies one the captain may call it outside SHAHM, but no call is
@@ -79,8 +82,13 @@ Exact delivery state values:
   (D-A81, 2026-11-22; supersedes the earlier "after the captain calls the
   customer" wording).
 - Backend alone verifies permissions, guards, and state transitions. Task-based
-  POST commands are used for accept, pickup PIN, start delivery, completion,
-  cancellation and reassignment; PATCH applies only to ordinary editable data.
+  POST commands are used for accept, arrival, pickup (no PIN), start
+  delivery, completion, Merchant/Admin cancellation and reassignment.
+  **Cancellation (D-A91):** the Merchant only for its own order before the
+  captain's first arrival (arrival ends the right even before pickup;
+  reassignment never clears arrival); Admin across stages (a delivered,
+  debited order's correction is open, D-P48); the captain never cancels and
+  has no reject/decline anywhere; PATCH applies only to ordinary editable data.
 - Each order has at most one assigned captain at any moment. Admin can reassign
   the *same* order in auditable exceptional flows without simultaneous owners.
 - Each captain has at most one **active delivery**: `accepted`,
@@ -161,8 +169,10 @@ faithfully, also when negative or above the ceiling), two metric cards —
 captain started work** (all successfully completed deliveries, independent of
 the 7-day debit window; no period selector) — and the commission-debit
 history (7-day display window; merchant, area, time, commission debited,
-never the fee). Earnings formula (gross fees vs net after commission) is
-**open (D-P36)**; until it is answered the earnings card is "unavailable".
+never the fee). **Earnings = net (D-A84, resolving D-P36):** Σ(full
+delivery fee − the commission snapshot locked on that order) over the
+deliveries this captain completed; never recharges, goods value or fuel. A
+missing historical snapshot makes the server return "unavailable", never 0.
 Credits are not listed in the captain UI but remain in the ledger.
 
 **Implementation boundary:** The earlier web file
@@ -184,7 +194,12 @@ written against the rules above. The ASP.NET/PostgreSQL service is not built.
   manual** unless Admin explicitly sends them back to public dispatch.
 - No separate per-order "withdraw from broadcast" UI is required in MVP.
 
-**Public dispatch rounds (per immediate order):**
+**Public dispatch (D-A93, 2026-12-02 — supersedes the rounds below):**
+start at **3 km**, never beyond **10 km**, small batches, then the Admin
+queue; never every captain in the city. Batch size/count, intermediate radii
+and windows are open (D-P46). Historical rounds (superseded):
+
+**Superseded public dispatch rounds (per immediate order):**
 1. Round 1: simultaneous offer to the nearest **three new eligible captains
    within 5 km**, for **60 seconds**.
 2. Round 2: simultaneous offer to the next **three new eligible captains
@@ -208,7 +223,10 @@ public rebroadcast. Server validation at accept time is mandatory.
 **Scheduled orders:** Always manual via Admin's WhatsApp group. Admin records
 one volunteer as confirmed assignment (no second in-app acceptance), captures
 the commission snapshot (no hold, D-A74), and shows it as a future
-commitment, not an active delivery. Multiple commitments can coexist; Admin
+commitment, not an active delivery. **The captain starts it only with
+«بدء الذهاب للاستلام» (D-A92):** the server checks there is no active trip,
+creates the assignment and moves the order to `heading_to_pickup` in one
+transaction; the scheduled time never starts it. Multiple commitments can coexist; Admin
 checks schedules manually. New instant offers stop around 30 minutes before
 pickup; Admin receives a conflict warning one hour beforehand. No automatic
 WhatsApp integration, automated volunteer deadline or scheduled broadcast is
@@ -217,12 +235,15 @@ Admin can explicitly close a WhatsApp request.
 
 ### 3.5 Pricing, geographies and merchant pickup coordinates
 
-- Admin manages hierarchy: Governorate → City → Area → optional subdivision.
+- **Superseded 2026-12-02 by D-A94:** Admin manages **Governorate → Area →
+  Subdivision** (no mandatory City layer; areas and subdivisions share one
+  table with a parent; no inheritance of coverage or price). Every branch is
+  an independent Merchant account. Historical text: Admin manages hierarchy: Governorate → City → Area → optional subdivision.
   Each enabled destination zone has an explicitly configured delivery fee,
   in **0.500 JOD increments**. Snap the fee onto each order at creation.
-- Merchant pickup latitude/longitude must be finite, geographically valid,
-  **not (0,0)**, and **inside an Admin-enabled service-area geofence** in the
-  Backend database. No Jordan-only boundaries hardcoded into Flutter or API.
+- Merchant pickup latitude/longitude must be finite, geographically valid
+  and **not (0,0)**. **No polygon/geofence requirement in V1 (D-A94,
+  superseding the former geofence clause).** No Jordan-only boundaries hardcoded into Flutter or API.
 - Admin sets/repairs the merchant's pickup map pin. Merchant cannot create
   an order if pickup coordinates are invalid or outside the enabled service
   area. If coordinates become invalid for an **already-active** order, keep
@@ -325,17 +346,15 @@ Admin can explicitly close a WhatsApp request.
 - Render merchant pickup map as soon as an active delivery is assigned/
   accepted. Missing/invalid pickup coordinates do **not** hide an active
   order, only disable the map and show an explicit explanation.
-- Merchant pickup PIN is unique **per order**, **four digits**, shown only to
-  merchant and communicated verbally after physical handover. Backend
-  validates order, assignee, stage, and up to **three failed attempts**, then
-  Admin intervention; PIN is single-use, invalid when cancelled/expired, and
-  regenerated on reassignment before pickup.
+- **No pickup PIN (D-A89, 2026-12-02).** The former order PIN, attempts and
+  regeneration rules are superseded. «وصلت للمتجر» (D-A90) is a separate,
+  server-confirmed step before «تم الاستلام»; no GPS proximity check.
 - A separate **Start Delivery** action advances `picked_up` → `on_the_way`.
   No call is required or recorded. Captain alone marks delivered when permitted.
 - Google Maps and Routes API DRIVE route **only to merchant**; separate
   native Google Maps navigation action is available on pickup leg.
-- **Screen sequence (D-A81):** pickup leg (merchant, map, Open in Google
-  Maps, «تم الاستلام» → PIN form) → after confirmed pickup the delivery view
+- **Screen sequence (D-A81, D-A90):** pickup leg (merchant, map, Open in
+  Google Maps, «وصلت للمتجر», then «تم الاستلام» — no PIN) → after confirmed pickup the delivery view
   **without a map** (Order details: optional name/phone/delivery notes,
   required destination area and full fee, D-A83) with
   «بدء التوصيل» → after confirmed start «تم تسليم الطلب» → after confirmed
@@ -391,8 +410,9 @@ No customer data is added to public offers, push or diagnostic payloads.
 
 - «حسابي» shows the captain's name and phone from the authenticated user
   (honest fallbacks; phone digits LTR), a rating card from an explicit read
-  model (unknown and "no ratings yet" are distinct; scale/source open,
-  D-P37), and entries **Settings**, **Terms & Conditions** (same legal
+  model (unknown and "not rated yet" are distinct; **source = the Admin's
+  current rating out of 5, shown as-is, D-A86 resolving D-P37**; Admin notes
+  never shown), and entries **Settings**, **Terms & Conditions** (same legal
   link/launcher as Login) and **About** (app identity; real version only).
   No Wallet entry, no profile editing, no avatar upload. Logout stays.
 - Settings contains a discoverable destructive «حذف الحساب» entry. Deletion

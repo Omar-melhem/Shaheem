@@ -38,6 +38,22 @@ statistics; rating read model; account-deletion command and session
 revocation; availability command; push token registration and order-event
 schema; Terms and Privacy Policy URLs.
 
+### 0.4 Project-wide alignment (2026-12-02, D-A84–D-A99) — current
+
+Branch `feat/decision-alignment-2026-12-02` (from `merge/yousef-omar` @ `1dd73f6`). Details per decision: [`../../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md`](../../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md).
+
+| Area | Flutter | Web / backend / database (details in root `docs/`) |
+|---|---|---|
+| Pickup PIN | Already absent from code (owner commit `f9929ab`); docs and instructions now say "no PIN" (D-A89) | Web never had one |
+| «وصلت للمتجر» | **Implemented:** `ArriveAtPickup` use case, `OrderWorkflowRepository.arriveAtPickup` (placeholder = not configured; demo = idempotent), `ActiveOrder.pickupArrivedAt`, Cubit guard (pickup only after arrival), pickup-view button, ARB keys `pickupArriveAction`/`pickupArrivedNote` | Web store + Captain simulator; proposed server command |
+| Decline/reject | **Removed:** `DeclineOrderOffer`, `OrderOfferRepository.declineOffer`, `PendingOffersCubit.decline`/`onDeclineConfirmed`, `PendingOffersMessage.declined`, `offersDeclinedMessage`, demo/preview decline. Declined **history** kept read-only | Web `rejectOffer` + «رفض» removed |
+| Earnings | Entity/card document the decided net formula; value shown when the server sends it (D-A84) | Web computes net with missing-snapshot → unavailable |
+| Rating | Source documented (Admin current rating, D-A86); entity shape average+count kept until a contract (follow-up F-2) | Web audit + Captain visibility |
+| Scheduled commitments | **Not implemented** (no read model/screen; F-3) | Web implemented |
+| Wallet, cancellation, dispatch, privacy | Unchanged in Flutter (already aligned / not Flutter surfaces) | Web implemented; see root docs |
+
+**Verification (2026-12-02):** `flutter gen-l10n` OK; `dart format` on `lib`/`test` changed only touched files; `flutter analyze` → **No issues found**; `flutter test` → **1,070 passed, 0 failed** (baseline before the task: 1,079 passed; −11 decline-only tests, +2 arrival Cubit tests, demo tests adapted). No device/simulator run, no backend.
+
 ### 0.1 Audit remediation (2026-11-22, D-A80) — current
 
 Uncommitted working tree on `cefad0a`. Tracker:
@@ -69,7 +85,7 @@ snapshot; recompute them per `../quality/AUDIT_METHOD.md`.
 | Part | Client implementation | Demonstrated with | Live / configured |
 |---|---|---|---|
 | Stage page | One `/current-order` page: pickup leg, delivery leg (no map), unknown status | widget tests; debug demo | No backend: production reports "not configured" |
-| Pickup PIN | Form in `AppPopup` with pinned actions; syntax-only validation; typed wrong/locked/conflict/unknown outcomes; replaceable `ConfirmPickup` boundary | tests; demo server PIN | Server verification contract missing |
+| Pickup PIN | **Superseded 2026-12-02 (D-A89): no PIN; see §0.4.** Historical: Form in `AppPopup` with pinned actions; syntax-only validation; typed wrong/locked/conflict/unknown outcomes; replaceable `ConfirmPickup` boundary | tests; demo server PIN | Server verification contract missing |
 | Start Delivery | Separate command, only from `picked_up` | tests; demo | Contract missing |
 | Completion | Confirmation popup; one command; receipt; unknown outcome → outcome lookup; same key on retry | tests; demo (one completed delivery + one debit) | Contract, idempotency and the atomic debit are **server** work |
 | Optional phone | Shown only when supplied; never blocks | tests; demo (with and without phone) | — |
@@ -107,7 +123,7 @@ run.
 | Home wallet shortcut | **Removed**: `WalletBalanceChip` (file deleted), `walletBalanceFils` on `HomeScreen`/`HomeAppBar`, the router `BlocSelector`, the chip-only ARB keys. The shell `WalletCubit` is now **lazy** (its eager `loadBalance()` existed only for the chip and was deleted); Home causes no wallet read. Wallet tab, session tagging and completion invalidation unchanged | — |
 | Home emblem | `AppImages.homeLogo` added first, then `HomeAppBar` shows it at the logical end (height 44, `BoxFit.contain`, one localized label, no action). `AppImages.logo`/Login untouched | Visual check on a device |
 | Greeting | `HomeGreeting.firstName`: first non-empty whitespace token; generic greeting otherwise; Profile keeps the full name | — |
-| Home offer card | `AppOrderOfferCard` has one full-width Accept; `onDecline` removed; a sheet-started decline keeps Accept disabled. `NewOrderOfferSheet` Decline, `PendingOffersCubit.decline` and declined history unchanged | — |
+| Home offer card | `AppOrderOfferCard` has one full-width Accept; `onDecline` removed; a sheet-started decline keeps Accept disabled. `NewOrderOfferSheet` Decline, `PendingOffersCubit.decline` and declined history unchanged (decline path removed 2026-12-02, §0.4) | — |
 | Delivery details | `ActiveOrder` + `customerName`, `deliveryNotes`, `deliveryFeeFils` (+ `contactName`, `deliveryNote`); shared `OrderDeliveryDetails` (`view/widget/order/`) on the delivery leg; `CustomerContactCard` deleted (superseded) | Active-order contract fields |
 | Completed-order details | `CompletedDelivery` + `customerName`, `customerPhone`, `deliveryNotes`; tappable `CompletedDeliveryTile`; protected sub-route `/order-history/completed/:orderId` → `CompletedOrderDetailsScreen` reading the session's record (`CompletedDeliveriesState.recordFor`); explicit unavailable state; no per-row fetch | History detail contract, server ownership checks, snapshot persistence, retention/redaction (unspecified) |
 

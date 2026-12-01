@@ -1,0 +1,1003 @@
+# Data dictionary — proposed PostgreSQL schema (R2 baseline + 2026-12-02 additions)
+
+> **Status: proposed design, not an applied database.** No SQL, EF Core migration or database exists in this repository (see [`EVOLUTION.md`](EVOLUTION.md)). Generated from [`baseline-R2-2026-12-01/schema_R2_REFERENCE.json`](baseline-R2-2026-12-01/schema_R2_REFERENCE.json) by keeping the R2 rows verbatim (Arabic descriptions as authored) and appending the rows marked **[+2026-12-02]**. Where an R2 note conflicts with the decisions of 2026-12-02, the decision wins — see [`../decisions/IMPLEMENTATION_ALIGNMENT.md`](../decisions/IMPLEMENTATION_ALIGNMENT.md).
+
+Conventions: money = `bigint` fils; time = `timestamptz` (UTC, displayed in Asia/Amman); coordinates = `geography(Point,4326)`, never (0,0); `Null` column: لا = NOT NULL, نعم = nullable. FKs never cascade into money or history (see [`RELATIONSHIPS_AND_CONSTRAINTS.md`](RELATIONSHIPS_AND_CONSTRAINTS.md)).
+
+**Storage tables:** 32 (R2 count, unchanged — the additions are columns, not tables). **Read models:** 6 (derived queries, not tables). **R2 columns:** 299; **proposed added columns:** 3.
+
+## Contents
+
+1. [`auth.users`](#authusers) — حسابات الدخول المشتركة بين الأدوار
+2. [`auth.roles`](#authroles) — أدوار التطبيق
+3. [`auth.user_roles`](#authuser_roles) — ربط الحسابات بالأدوار
+4. [`auth.user_sessions`](#authuser_sessions) — جلسات الدخول
+5. [`auth.refresh_tokens`](#authrefresh_tokens) — توكنات التجديد
+6. [`accounts.user_profiles`](#accountsuser_profiles) — الاسم الشخصي للحساب
+7. [`reference.governorates`](#referencegovernorates) — المحافظات التي يدخلها الأدمن يدوياً
+8. [`reference.areas`](#referenceareas) — المناطق وتقسيماتها التفصيلية داخل المحافظة
+9. [`reference.merchant_categories`](#referencemerchant_categories) — تصنيفات المتاجر
+10. [`pricing.merchant_area_prices`](#pricingmerchant_area_prices) — أجرة توصيل مستقلة لكل تاجر ومنطقة
+11. [`pricing.merchant_area_coverage`](#pricingmerchant_area_coverage) — مناطق التسليم التي يغطيها التاجر
+12. [`accounts.merchants`](#accountsmerchants) — البيانات الأساسية للمتجر
+13. [`accounts.merchant_pickup_locations`](#accountsmerchant_pickup_locations) — موقع استلام الطلبات من المتجر
+14. [`accounts.captains`](#accountscaptains) — بيانات الكابتن
+15. [`tracking.captain_availability`](#trackingcaptain_availability) — إتاحة الكابتن للعمل
+16. [`tracking.captain_latest_locations`](#trackingcaptain_latest_locations) — آخر موقع صالح معروف للكابتن
+17. [`auth.push_registrations`](#authpush_registrations) — تسجيل قناة تنبيهات تطبيق الكابتن
+18. [`finance.commission_settings`](#financecommission_settings) — إعداد العمولة العام
+19. [`orders.orders`](#ordersorders) — السجل الأصلي للطلب
+20. [`orders.order_assignments`](#ordersorder_assignments) — تاريخ مسؤولية الكابتن عن الطلب
+21. [`orders.order_events`](#ordersorder_events) — سجل مراحل وأحداث الطلب
+22. [`orders.scheduled_commitments`](#ordersscheduled_commitments) — الالتزامات المستقبلية المؤكدة
+23. [`dispatch.settings`](#dispatchsettings) — التحكم العام بالتوزيع
+24. [`dispatch.attempts`](#dispatchattempts) — محاولة توزيع تلقائي لطلب
+25. [`dispatch.batches`](#dispatchbatches) — الدفعات والنطاقات الفعلية
+26. [`dispatch.order_offers`](#dispatchorder_offers) — العرض الموجه لكابتن مؤهل
+27. [`finance.wallets`](#financewallets) — محفظة الكابتن
+28. [`finance.wallet_recharges`](#financewallet_recharges) — شحن خارجي تحقّق منه الأدمن
+29. [`finance.wallet_entries`](#financewallet_entries) — سجل الحركات المالية غير القابل لإعادة الكتابة
+30. [`system.idempotency_records`](#systemidempotency_records) — منع تكرار الأوامر عند إعادة المحاولة
+31. [`system.outbox_messages`](#systemoutbox_messages) — إرسال أحداث الأعمال بعد حفظ العملية
+32. [`system.audit_events`](#systemaudit_events) — تدقيق إجراءات الإدارة والأمان
+33. [`readmodels.captain_rating_summary`](#readmodelscaptain_rating_summary) — التقييم الحالي للكابتن
+34. [`readmodels.captain_delivery_statistics`](#readmodelscaptain_delivery_statistics) — الإحصاءات منذ بدء عمل الكابتن
+35. [`readmodels.captain_completed_deliveries`](#readmodelscaptain_completed_deliveries) — سجل الرحلات وتفاصيل الطلب السابق
+36. [`readmodels.merchant_account_status`](#readmodelsmerchant_account_status) — وجود حساب التاجر وحالته — قراءة إدارية
+37. [`readmodels.merchant_order_history`](#readmodelsmerchant_order_history) — قائمة طلبات المتجر الحالية والسابقة
+38. [`readmodels.merchant_current_order_tracking`](#readmodelsmerchant_current_order_tracking) — متابعة الطلب الجاري وموقع الكابتن المسموح
+
+## auth.users
+
+**حسابات الدخول المشتركة بين الأدوار** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | المعرف الثابت للمستخدم، ومنه ترتبط معلوماته وبقية سجلاته. |
+| `username` | `varchar(30)` | لا | مطلوب؛ 4–30 حسب قواعد الدخول السابقة | اسم الدخول الذي ينشئه الأدمن؛ ليس الاسم الكامل. |
+| `normalized_username` | `varchar(30)` | لا | UNIQUE؛ صيغة موحدة غير حساسة لحالة الأحرف | المصدر الوحيد لمنع تكرار الاسم بين جميع الأدوار. |
+| `password_hash` | `text` | لا | يديره ASP.NET Identity | بصمة كلمة المرور؛ لا تُحفظ كلمة المرور الأصلية. |
+| `is_active` | `boolean` | لا | فحصه شرط للوصول؛ القيمة الابتدائية تقررها عملية الإنشاء | نشاط الحساب، مستقل عن إتاحة الكابتن للعمل. |
+| `security_stamp` | `text` | نعم | حقل Identity تقني | إدارة التغييرات الأمنية وإبطال الاعتمادات حسب التنفيذ. |
+| `concurrency_stamp` | `text` | نعم | حقل Identity تقني | اكتشاف تعارض تحديثات سجل الحساب. |
+| `access_failed_count` | `integer` | لا | DEFAULT 0؛ CHECK >= 0 | عدد محاولات الدخول الفاشلة وفق سياسة Identity. |
+| `lockout_enabled` | `boolean` | لا | تضبطه سياسة Identity | هل قفل محاولات الدخول مسموح لهذا الحساب. |
+| `lockout_end` | `timestamptz` | نعم | NULL عند عدم وجود قفل مؤقت | نهاية القفل المؤقت، ولا تعني نهاية صلاحية الحساب. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | وقت إنشاء الحساب. |
+| `updated_at` | `timestamptz` | لا | يحدثه التطبيق عند التعديل | آخر تعديل، ولا يتحدث تلقائياً بمجرد DEFAULT now(). |
+| `created_by_user_id` | `uuid` | نعم | FK -> auth.users.id | الأدمن المنشئ؛ NULL يقتصر على تهيئة الأدمن الأول/حدث نظام موثق. |
+
+<details><summary>R2 notes</summary>
+
+- إنشاء حساب Captain أو Merchant عملية Admin فقط داخل Backend؛ الدور القادم من العميل ليس تفويضاً.
+- username فريد عالمياً، وahmad وAHMAD يعاملان كاسم واحد. القيد في PostgreSQL لازم حتى مع الفحص المسبق.
+- المعرف ثابت ولا يُستخدم Username كمفتاح لربط الطلبات أو المحفظة.
+- منع إعادة استعمال اسم بعد الحذف النهائي أو تغيير الاسم لم يُحسم؛ UNIQUE وحده يحمي السجلات الموجودة فقط.
+- هذه أسماء ربط مقترحة لنموذج Identity، وليست دعوة لبناء جدول مستخدمين موازٍ له.
+- حقول Identity الأخرى، إن ولدتها النسخة المعتمدة، تُراجع في Migrations. لا يعني وجودها اعتماد Email Login أو MFA أو تسجيل اجتماعي.
+
+</details>
+
+## auth.roles
+
+**أدوار التطبيق** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الدور. |
+| `name` | `varchar(50)` | لا | أسماء حالية: Admin / Merchant / Captain | اسم تقني للدور، وليس تصنيف نشاط المتجر. |
+| `normalized_name` | `varchar(50)` | لا | UNIQUE | اسم موحد لمنع تكرار الدور. |
+| `concurrency_stamp` | `text` | نعم | حقل Identity | إدارة تحديث سجل الدور. |
+
+<details><summary>R2 notes</summary>
+
+- أدوار التطبيق مختلفة عن أدوار PostgreSQL المستخدمة لإدارة الاتصال وصلاحيات قاعدة البيانات.
+
+</details>
+
+## auth.user_roles
+
+**ربط الحسابات بالأدوار** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `user_id` | `uuid` | لا | FK -> auth.users.id؛ جزء من PK مركب | الحساب. |
+| `role_id` | `uuid` | لا | FK -> auth.roles.id؛ جزء من PK مركب | الدور المسند له. |
+
+<details><summary>R2 notes</summary>
+
+- PK(user_id, role_id) يمنع تكرار الربط.
+- قدرة Identity التقنية على ربط أكثر من دور لا تعتمد تلقائياً سياسة منح مستخدم شهم أدواراً متعددة.
+- صلاحيات إنشاء/تغيير الدور وتسجيلها بالتدقيق يتحقق منها السيرفر.
+
+</details>
+
+## auth.user_sessions
+
+**جلسات الدخول** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الجلسة؛ يمكن حمله في Access Token. |
+| `user_id` | `uuid` | لا | FK -> auth.users.id | صاحب الجلسة. |
+| `client_type` | `text` | لا | قيم تقنية مقترحة: captain_mobile / merchant_web / admin_web | الواجهة التي أنشأت الجلسة، ولا تمنح بحد ذاتها صلاحية. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | بداية الجلسة. |
+| `expires_at` | `timestamptz` | لا | CHECK > created_at | الحد النهائي وفق سياسة العمر التي سيتم حسمها. |
+| `revoked_at` | `timestamptz` | نعم | NULL عندما لم تلغ الجلسة | وقت الإلغاء الصريح. |
+| `revocation_reason` | `text` | نعم | سبب محدد غير سري | خروج، دخول جديد، إيقاف حساب أو سبب نظام. |
+
+<details><summary>R2 notes</summary>
+
+- للكابتن جلسة جهاز واحدة وفق القاعدة السابقة: دخول جديد يلغي السابقة ولا يلغي الطلب الجاري.
+- لا يفترض تطبيق قاعدة الجهاز الواحد على موظفي الويب قبل حسم ذلك.
+- Access Token مدته المستهدفة 15 دقيقة. التوكن الشهري ذُكر، لكن 30 يوماً ثابتة أو تمديدها بالنشاط لم يُحسم.
+- قاعدة 90 يوماً من عدم النشاط موجودة في وثائق أقدم؛ لا تجمع بين السياسات أو تعتمد قيمة نهائية بصمت.
+- فحص التوقيع والصلاحية في JWT لا يكفي وحده للإبطال الفوري؛ تنفيذ الوصول يلتزم بحالة المستخدم والجلسة.
+- تفعيل/إلغاء الجلسات عند الدخول المتزامن يحتاج معاملة وتزامناً مضبوطين، وليس فحصاً ثم إدراجاً منفصلاً.
+
+</details>
+
+## auth.refresh_tokens
+
+**توكنات التجديد** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف سجل التوكن. |
+| `session_id` | `uuid` | لا | FK -> auth.user_sessions.id | الجلسة المرتبطة. |
+| `token_hash` | `text` | لا | UNIQUE | بصمة قيمة عشوائية قوية؛ القيمة الأصلية لا تخزن هنا. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | وقت الإصدار. |
+| `expires_at` | `timestamptz` | لا | CHECK > created_at | لا يتجاوز الحد النهائي المقرر للجلسة. |
+| `used_at` | `timestamptz` | نعم | يضبط عند تدويره | وقت استهلاكه بالتجديد. |
+| `revoked_at` | `timestamptz` | نعم | يضبط عند إبطاله | إلغاء التوكن أو عائلته وفق السياسة. |
+| `replaced_by_token_id` | `uuid` | نعم | FK -> auth.refresh_tokens.id | التوكن البديل الذي صدر معه Access Token جديد. |
+
+<details><summary>R2 notes</summary>
+
+- التدوير وتسجيل الاستهلاك وإصدار البديل تتم ذرياً مع منع استهلاك التوكن مرتين.
+- يعالج العقد إعادة استخدام توكن مستهلك وتزامن طلبات التجديد، دون تخزين Access/Refresh خام في السجلات.
+- انتهاء العمر والتدوير لا يعنيان تلقائياً بدء شهر جديد للجلسة.
+- لا يوجد جدول Access Tokens مقترح لكل JWT؛ يبقى قرار آلية الإصدار القياسية ومفاتيح التوقيع جزءاً من تنفيذ Auth.
+
+</details>
+
+## accounts.user_profiles
+
+**الاسم الشخصي للحساب** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `user_id` | `uuid` | لا | PK؛ FK -> auth.users.id | نفس معرف مستخدم Auth دون معرف بديل. |
+| `full_name` | `text` | نعم | مطلوب للكابتن؛ إلزامه لمستخدم المتجر لم يُحسم | الاسم الكامل للشخص، وليس اسم النشاط التجاري. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | وقت آخر تحديث للملف. |
+
+<details><summary>R2 notes</summary>
+
+- اسم الكابتن الكامل مطلوب. Home تعرض أول جزء من الاسم فقط، بينما Profile يبقى بالاسم الكامل.
+- اسم الشخص الذي يدير المتجر ذُكر سابقاً ثم غاب عن القائمة الأخيرة؛ السؤال ما زال بلا إجابة.
+- اسم المتجر لا يُنسخ إلى full_name كبديل عن اسم شخص غير معروف.
+- أطوال الاسم وسياسات تغيير الاسم غير محددة؛ اختيار text هنا تقني مقترح ولا ينشئ حداً تجارياً جديداً.
+
+</details>
+
+## reference.governorates
+
+**المحافظات التي يدخلها الأدمن يدوياً** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف المحافظة. |
+| `name_ar` | `text` | لا | اسم غير فارغ | اسم المحافظة بالعربية. |
+| `name_en` | `text` | نعم | ترجمة مرجعية عند توفرها | الاسم الإنجليزي عند إدخاله. |
+| `is_active` | `boolean` | لا | قيمة إدارة | صلاحية اختيارات جديدة دون مسح التاريخ. |
+
+<details><summary>R2 notes</summary>
+
+- الأدمن يدير سجل المحافظات، ثم المناطق والتقسيمات التابعة لها؛ لا قائمة إنتاج وهمية ثابتة.
+- المحافظة تحل محل طبقة City في المسودة السابقة وفق قرار صاحب المشروع الأحدث؛ ليست Governorate وCity مترادفتين في الكود القديم.
+- تعطيل المحافظة يمنع اختيارات طلب جديدة ضمنها، ولا يحذف السجلات السابقة. المدن ليست طبقة إلزامية إضافية في الإصدار الأول.
+
+</details>
+
+## reference.areas
+
+**المناطق وتقسيماتها التفصيلية داخل المحافظة** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف المنطقة. |
+| `governorate_id` | `uuid` | لا | FK -> reference.governorates.id | المحافظة التابعة لها. |
+| `parent_area_id` | `uuid` | نعم | FK -> reference.areas.id؛ علاقة مركبة مع governorate_id | NULL للمنطقة الرئيسية؛ معرف المنطقة الأم للتقسيم التفصيلي. |
+| `name_ar` | `text` | لا | غير فارغ | اسم المنطقة بالعربية. |
+| `name_en` | `text` | نعم | عند توفر ترجمة معتمدة | الاسم الإنجليزي. |
+| `is_active` | `boolean` | لا | قيمة إدارة | هل المنطقة مفعلة للاختيار. |
+| `aliases` **[+2026-12-02]** | `text[]` | لا | DEFAULT '{}'; normalized for duplicate checks; not the official English name | الأسماء البديلة والتهجئات المستخدمة في البحث ومنع التكرار. |
+| `admin_notes` **[+2026-12-02]** | `text` | نعم | Admin-only | ملاحظات داخلية للأدمن ظاهرة في واجهة المناطق. |
+
+<details><summary>R2 notes</summary>
+
+- المحافظة -> منطقة -> تقسيم تفصيلي؛ المنطقة والتقسيم في الجدول نفسه، بلا جدول منفصل لكل مستوى.
+- parent_area_id يشير إلى منطقة ضمن المحافظة نفسها؛ يلزم UNIQUE(id, governorate_id) وFK مركبة (parent_area_id, governorate_id) عند التنفيذ.
+- ممنوع الإشارة للنفس أو تكوين دورة؛ العمق المعتمد للواجهة هو منطقة وتقسيم تفصيلي، ولا يفترض عدد مستويات غير محدود من تلقاء المخطط.
+- تسعير/تغطية التقسيم التفصيلي صريحان للتاجر؛ لا يرث سعر أو تغطية الأم تلقائياً. اختيار أي مستوى كوجهة يحتاج سعره وتغطيته الفعالين.
+- تعطيل أصل جغرافي يمنع اختيار فروعه لطلب جديد حتى لو بقيت مفعلة محلياً. الطلب القديم يحتفظ بلقطة الاسم والأجرة.
+- لا حاجة إلى Polygon في النسخة الأولى التي تعتمد قوائم يدوية وعنوان منطقة؛ لا شرط احتواء جغرافي لتسجيل موقع المتجر.
+
+</details>
+
+## reference.merchant_categories
+
+**تصنيفات المتاجر** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف التصنيف. |
+| `name_ar` | `text` | لا | غير فارغ | اسم التصنيف مثل مطعم أو مقهى؛ الأسماء الفعلية تدخل من الإدارة. |
+| `name_en` | `text` | نعم | عند توفر ترجمة معتمدة | عرض التصنيف باللغة الإنجليزية. |
+| `is_active` | `boolean` | لا | قيمة إدارة | تعطيل الاختيار الجديد دون حذف المراجع القديمة. |
+
+<details><summary>R2 notes</summary>
+
+- تصنيف النشاط منفصل عن دور الحساب Merchant.
+- المطلوب المؤكد هو وجود تصنيف للمتجر. النموذج الحالي يمثل تصنيفاً واحداً؛ السماح بأكثر من تصنيف يحتاج قراراً قبل تثبيت العلاقة النهائية.
+
+</details>
+
+## pricing.merchant_area_prices
+
+**أجرة توصيل مستقلة لكل تاجر ومنطقة** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `merchant_id` | `uuid` | لا | جزء PK؛ FK -> accounts.merchants.id | التاجر صاحب جدول السعر. |
+| `area_id` | `uuid` | لا | جزء PK؛ FK -> reference.areas.id | المنطقة المسعرة. |
+| `delivery_fee_fils` | `bigint` | لا | CHECK > 0؛ مضاعف 500 وفق القاعدة السابقة | الأجرة الكاملة بالفلس، لا تعتمد على مسافة الخرائط. |
+| `is_active` | `boolean` | لا | قيمة إدارة | تفعيل السعر للطلبات الجديدة؛ لا يعيد تسعير الطلبات القديمة. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | آخر تعديل. |
+| `updated_by_user_id` | `uuid` | لا | FK -> auth.users.id | الأدمن الذي اعتمد السعر. |
+
+<details><summary>R2 notes</summary>
+
+- PK(merchant_id, area_id): لا يوجد سعر عام للمنطقة يطبق تلقائياً على كل التجار.
+- ثبت هذا التصحيح من نموذج MerchantAreaPrice وصفحة أسعار التجار في فرع Omar-Shaheem.
+- تحفظ الأجرة الكاملة على orders كـsnapshot. تغيير السعر لا يغير طلباً سابقاً.
+- الأهلية تحتاج منطقة فعالة وتغطية للتاجر وسعراً فعالاً موجباً؛ غياب السعر ليس سعراً صفرياً.
+- لا يعتمد السعر على GPS أو مسافة مسار Google. تسعير أزواج مناطق الانطلاق والوصول لم يعتمد.
+- قيد مضاعف 500 من التحليل السابق أبقي للمراجعة؛ لا تستنتج قواعد مالية جديدة من شكل الرسم.
+
+</details>
+
+## pricing.merchant_area_coverage
+
+**مناطق التسليم التي يغطيها التاجر** · جدول مقترح لترجمة التغطية المستقلة الظاهرة في نسخة الأدمن · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `merchant_id` | `uuid` | لا | جزء PK؛ FK -> accounts.merchants.id | التاجر الذي يغطي المنطقة. |
+| `area_id` | `uuid` | لا | جزء PK؛ FK -> reference.areas.id | منطقة التسليم المخدومة. |
+| `enabled_at` | `timestamptz` | لا | وقت السيرفر | تاريخ تفعيل التغطية. |
+| `enabled_by_user_id` | `uuid` | لا | FK -> auth.users.id | الأدمن المنفذ؛ تدقيق إجراءات التغطية في audit_events. |
+
+<details><summary>R2 notes</summary>
+
+- PK(merchant_id, area_id). التغطية مستقلة عن السعر؛ يمكن أن تغطي منطقة لم يسعرها الأدمن بعد، ولا يمكن الطلب إليها حتى يتوفر سعر صالح.
+- وجود الصف يعني التغطية الحالية في النموذج المقترح؛ سحب التغطية يسجل كإجراء مدقق ولا يمحو الطلبات القديمة.
+- لا توضع FK من السعر إلى التغطية: قد يجهز سعر لمنطقة غير مخدومة بعد.
+- المرجع: src/domain/types.ts: MerchantCoverage، وsrc/application/queries.ts: resolveZoneFee في فرع Omar-Shaheem.
+- هذه إضافة تقنية في مسودة ERD، وليست Migration مطبقة أو اعتماداً لعدد فروع/مستخدمي التاجر.
+
+</details>
+
+## accounts.merchants
+
+**البيانات الأساسية للمتجر** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الجهة التجارية، مختلف عن معرف المستخدم الذي يديرها. |
+| `user_id` | `uuid` | لا | UNIQUE؛ FK -> auth.users.id | حساب Merchant الوحيد لهذا الفرع؛ غير مشترك مع فرع آخر. |
+| `store_name` | `text` | لا | غير فارغ | اسم المتجر الكامل. |
+| `category_id` | `uuid` | لا | FK -> reference.merchant_categories.id | تصنيف المتجر المطلوب. |
+| `store_phone_number` | `varchar(10)` | لا | نص أرقام محلية موحدة وفق القاعدة السابقة | هاتف المتجر، وليس هاتف الكابتن أو هاتف مستخدم المتجر الشخصي. |
+| `is_active` | `boolean` | لا | قيمة إدارة | تفعيل المتجر تجارياً؛ مستقل عن وجود حساب الدخول وعن auth.users.is_active. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | وقت تسجيل المتجر. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | وقت آخر تعديل. |
+| `created_by_user_id` | `uuid` | لا | FK -> auth.users.id | الأدمن المنشئ. |
+
+<details><summary>R2 notes</summary>
+
+- كل فرع جهة Merchant مستقلة وله حساب مستقل. لا parent_merchant_id ولا رابط بين الفروع في النسخة الأولى.
+- user_id فريد وغير NULL: حساب واحد لهذا الفرع وحساب المستخدم لا يرتبط بفرعين. ينشئ الأدمن User + Role + Merchant + PickupLocation في معاملة.
+- بيانات الدخول في auth.users فقط؛ لا نسخ Username أو PasswordHash في المتجر.
+- أزيل جدول merchant_users من R2 لأن علاقة المستخدمين المتعددين غير مطلوبة. التفويض يقارن هوية الجلسة مع merchants.user_id، لا قيمة MerchantId القادمة من المتصفح وحدها.
+- وجود حساب الفرع يثبت بمرجعه؛ نشاط الحساب ونشاط المتجر حالتان منفصلتان يتحكم بهما الأدمن. الحذف الفعلي وسياسة الاحتفاظ لا تستنتجان من is_active.
+- التصنيف مطلوب؛ لم يطلب صاحب المشروع تصنيفات متعددة أو تفرد الاسم/الهاتف، فلا نضيف قيوداً مخترعة.
+
+</details>
+
+## accounts.merchant_pickup_locations
+
+**موقع استلام الطلبات من المتجر** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف نقطة الاستلام. |
+| `merchant_id` | `uuid` | لا | UNIQUE؛ FK -> accounts.merchants.id | فرع مستقل له نقطة استلام حالية واحدة في تصميم الإصدار الأول. |
+| `area_id` | `uuid` | لا | FK -> reference.areas.id | المنطقة المختارة؛ المحافظة تستخرج من المنطقة. |
+| `pickup_point` | `geography(Point,4326)` | لا | إحداثيات صحيحة؛ ليست (0,0)؛ بلا شرط احتواء في منطقة توصيل | إحداثيات الاستلام الدقيقة. |
+| `is_active` | `boolean` | لا | قيمة إدارة | صلاحية النقطة للاستخدام الجديد. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | إنشاء النقطة. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | آخر تعديل للإحداثيات. |
+| `updated_by_user_id` | `uuid` | لا | FK -> auth.users.id | الأدمن الذي حدد/عدل الموقع وفق القاعدة السابقة. |
+
+<details><summary>R2 notes</summary>
+
+- نقطة استلام واحدة لكل حساب فرع في النسخة الأولى؛ هذا تبسيط تقني متوافق مع فصل الفروع، لا دعم فروع متعددة تحت حساب واحد.
+- area_id يحدد المنطقة/التقسيم المختار ومنها المحافظة؛ يمكن إرسال GovernorateId للتحقق دون تكراره كحقيقة مستقلة.
+- pickup_point موقع المتجر الدقيق، لا مركز المنطقة ولا GPS العميل. X=Longitude وY=Latitude.
+- التسجيل يقبل إحداثيات صحيحة ليست (0,0)، دون قيد احتواء ضمن مناطق التوصيل أو أسعارها.
+- التغيير لا يعيد كتابة pickup_point_snapshot للطلبات السابقة. نقطة الاستلام يجب أن تخص Merchant الطلب بقيود مركبة/معاملة.
+
+</details>
+
+## accounts.captains
+
+**بيانات الكابتن** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `user_id` | `uuid` | لا | PK؛ FK -> accounts.user_profiles.user_id | معرف الكابتن نفسه من Users، مع وجود ملفه الشخصي. |
+| `phone_number` | `varchar(10)` | لا | نص أرقام محلية موحدة | هاتف الكابتن؛ لا يحفظ كعدد حتى لا يفقد الصفر الأول. |
+| `work_governorate_id` | `uuid` | نعم | FK -> reference.governorates.id؛ الإلزام/النطاق يحتاج تأكيداً | محافظة العمل أو نطاقه الأولي إذا تقرر استخدامه. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | وقت إنشاء بيانات الكابتن. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | آخر تعديل. |
+| `admin_rating` | `numeric` | نعم | CHECK finite ضمن 0..5؛ NULL بلا تقييم | قيمة التقييم الحالية التي يحددها الأدمن من صفحة الكباتن. |
+| `rated_by_user_id` | `uuid` | نعم | FK -> auth.users.id؛ Admin فقط | الأدمن صاحب آخر تقييم حالي. |
+| `rated_at` | `timestamptz` | نعم | وقت السيرفر؛ مقترن بحقول التقييم | وقت آخر اعتماد لقيمة التقييم. |
+| `admin_notes` **[+2026-12-02]** | `text` | نعم | Admin-only; never in Captain/Merchant DTOs or audit `changes` | ملاحظات الأدمن الداخلية الظاهرة في واجهة الكباتن الحالية. |
+
+<details><summary>R2 notes</summary>
+
+- الاسم الكامل موجود في accounts.user_profiles، وUsername في auth.users؛ لا ينسخان إلى هذا الجدول.
+- إكمال الملف شرط أهلية سابق؛ تفاصيل المحافظة/نطاق العمل الإلزامية لا تُخترع من هذا العمود المقترح.
+- لا توجد هنا أعمدة balance أو current_order_id أو rating_average باعتبارها مصادر مستقلة؛ مصادرها موضحة في جداولها.
+- لم نضف مركبة أو حساباً بنكياً أو وثائق هوية أو تاريخ ميلاد؛ لم تعتمد كمتطلبات لهذا الملف.
+- مصدر التقييم في النسخة الأولى الأدمن وحده من صفحة الكباتن. حقل admin_rating قيمة حالية، وليس متوسط آراء تجار أو عملاء.
+- لا نضيف جدول تقييمات لكل رحلة؛ وجود تقييم أحدث يستبدل القيمة الحالية ويسجل السابق/الجديد والمنفذ والوقت في audit_events.
+- حقول admin_rating/rated_by_user_id/rated_at كلها NULL قبل أول تقييم، وتملأ معاً بعده. صفر تقييم صريح إن اعتمده الأدمن، ولا يحل محل NULL.
+- work_governorate_id اختيار نطاق محتمل فقط؛ لا يحول مجرد وجوده إلى منع استقبال طلبات محافظة أخرى دون قرار أهلية.
+
+</details>
+
+## tracking.captain_availability
+
+**إتاحة الكابتن للعمل** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `captain_user_id` | `uuid` | لا | PK؛ FK -> accounts.captains.user_id | الكابتن. |
+| `is_available` | `boolean` | لا | DEFAULT false؛ أمر مؤكد من السيرفر | هل أعلن استعداده لاستقبال الطلبات. |
+| `changed_at` | `timestamptz` | لا | وقت السيرفر | وقت آخر تغيير مؤكد. |
+| `changed_by_user_id` | `uuid` | نعم | FK -> auth.users.id | الكابتن/الأدمن؛ NULL لحدث نظام موثق. |
+
+<details><summary>R2 notes</summary>
+
+- حالة الحساب في Users، والإتاحة هنا، وصلاحية GPS، ووجود طلب جارٍ مفاهيم منفصلة.
+- busy يستنتج من الإسناد/الطلب النشط، لا من Boolean ثان قد يتعارض معه.
+- إشارات أذونات الجهاز تحتاج عقد تقرير موثوق؛ لم تعتمد أعمدة أذونات كإثبات دائم.
+- شرط Push للإتاحة الوارد سابقاً تعارض مع إرشاد Apple 4.5.4، وقراره ما زال يحتاج حسمًا؛ لا يعتمده هذا الملف كحل نهائي.
+
+</details>
+
+## tracking.captain_latest_locations
+
+**آخر موقع صالح معروف للكابتن** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `captain_user_id` | `uuid` | لا | PK؛ FK -> accounts.captains.user_id | صف واحد يحدث لكل كابتن. |
+| `session_id` | `uuid` | لا | FK -> auth.user_sessions.id | الجلسة التي أرسلت العينة؛ يتحقق من ملكيتها. |
+| `position` | `geography(Point,4326)` | لا | نقطة صحيحة ليست (0,0)؛ فهرس GiST مقترح | إحداثيات الكابتن. |
+| `accuracy_m` | `double precision` | لا | قيمة finite غير سالبة | الدقة المبلغ عنها بالأمتار؛ أهلية العرض تتطلب <=100m حسب القاعدة السابقة. |
+| `captured_at` | `timestamptz` | لا | وقت التقاط العينة؛ يتحقق من عمرها | زمن الهاتف ليس وحده مصدر الحكم. |
+| `received_at` | `timestamptz` | لا | وقت السيرفر، لا يرسله العميل كسلطة | وقت وصول العينة الصالحة. |
+| `sequence_number` | `bigint` | نعم | عقد تقني مقترح؛ موجب/متزايد ضمن الجلسة | منع استبدال موقع أحدث بعينة أقدم وصلت متأخرة. |
+
+<details><summary>R2 notes</summary>
+
+- هدف الإرسال السابق: كل 30 ثانية أثناء Available أو وجود توصيل نشط. صلاحية العينة للعروض 90 ثانية، بدقة ضمن 100 متر.
+- هذه أهداف تشغيلية مع قيود نظام الهاتف؛ لا ضمان لتوقيت الخلفية.
+- إرسال نفس العينة القديمة مع وقت استلام جديد لا يجعلها موقعاً جديداً صالحاً؛ يلزم التحقق من captured_at والعمر والتسلسل.
+- فقد الموقع لا يلغي توصيلاً جارياً. الأدمن يرى آخر موقع ووقته مع تنبيه القِدم.
+- لا نحتفظ تلقائياً بمسار دائم لكل حركة؛ أخذ عينات التاريخ ومدة الاحتفاظ غير محددين.
+- PostGIS اختيار تقني مقترح؛ لا نخزن Latitude/Longitude مستقلين قابلين للتعديل فوق position نفسه.
+
+</details>
+
+## auth.push_registrations
+
+**تسجيل قناة تنبيهات تطبيق الكابتن** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف تسجيل قناة الجهاز. |
+| `session_id` | `uuid` | لا | FK -> auth.user_sessions.id | الجلسة صاحبة القناة؛ المستخدم مشتق منها. |
+| `platform` | `text` | لا | android / ios | منصة التطبيق. |
+| `push_token` | `text` | لا | حفظ محمي ومقيد الوصول؛ ليس Refresh Token | قيمة FCM/APNs اللازمة فعلياً لإرسال التنبيه. |
+| `registered_at` | `timestamptz` | لا | وقت السيرفر | بدء التسجيل. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | آخر تحديث/تدوير لقيمة القناة. |
+| `revoked_at` | `timestamptz` | نعم | NULL أثناء صلاحية الربط | إلغاء التسجيل عند انتهاء ملكية الجلسة وفق العقد. |
+
+<details><summary>R2 notes</summary>
+
+- البيانات التشغيلية المطلوبة معتمدة كاتجاه، لكن مزود Push والعقد الفعلي لم يكتمل تحليلهما.
+- يمنع ربط نفس القناة النشطة بجلسات/مستخدمين متعارضين؛ ينقل الربط بتفويض وتزامن مناسبين.
+- push_token مطلوب للإرسال فلا يعامل مثل بصمة Refresh Token غير القابلة للاسترجاع؛ لا يكتب في logs.
+- ليس هناك جدول واجهة Notifications أو سجل إشعارات للمستخدم؛ الشاشة والسجل ألغيا، والتنبيهات التشغيلية بقيت.
+
+</details>
+
+## finance.commission_settings
+
+**إعداد العمولة العام** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `smallint` | لا | PK؛ صف إعداد واحد، القيمة 1 | إعداد عام للنظام. |
+| `commission_rate_bps` | `integer` | لا | CHECK 0..10000؛ البداية السابقة 2000 | النسبة بوحدة basis points: 2000 = 20%. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | وقت التغيير. |
+| `updated_by_user_id` | `uuid` | لا | FK -> auth.users.id | الأدمن الذي غيّر النسبة. |
+
+<details><summary>R2 notes</summary>
+
+- نسبة عامة واحدة، وليس لكل كابتن نسبة مستقلة.
+- التغيير يؤثر في اللقطات الجديدة فقط؛ النسبة والمبلغ المثبتان على طلب سابق لا يعاد حسابهما.
+- تغييرات الإعداد تسجل في سجل التدقيق؛ فترة الاحتفاظ بالتدقيق لم تحدد.
+
+</details>
+
+## orders.orders
+
+**السجل الأصلي للطلب** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الطلب الثابت عبر مراحله وإعادة إسناده. |
+| `merchant_id` | `uuid` | لا | FK -> accounts.merchants.id | المتجر صاحب الطلب. |
+| `created_by_user_id` | `uuid` | لا | FK -> auth.users.id | الحساب المخول الذي أنشأ الطلب. |
+| `pickup_location_id` | `uuid` | لا | FK -> accounts.merchant_pickup_locations.id | مرجع نقطة استلام المتجر. |
+| `destination_area_id` | `uuid` | لا | FK -> reference.areas.id | منطقة العميل المطلوبة؛ لا توجد إحداثيات عميل. |
+| `order_kind` | `text` | لا | instant / scheduled | نوع الطلب المعتمد سابقاً. |
+| `status` | `text` | لا | مجموعة الحالات المحددة في قسم القواعد | حالة الطلب الحالية؛ مصدرها السيرفر. |
+| `merchant_name_snapshot` | `text` | لا | لقطة تاريخية غير فارغة | اسم المتجر كما يلزم عرضه بسجل العملية. |
+| `pickup_label_snapshot` | `text` | نعم | لقطة عند توفرها | وصف نقطة الاستلام دون اختراع عنوان مفقود. |
+| `pickup_point_snapshot` | `geography(Point,4326)` | لا | موقع صالح عند إنشاء الطلب | لقطة موقع الاستلام؛ لا تستبدل بموقع العميل. |
+| `destination_area_name_snapshot` | `text` | لا | لقطة تاريخية | اسم منطقة التسليم المطلوب في التفاصيل والسجل. |
+| `customer_name` | `text` | نعم | اختياري؛ الفراغ يعامل كغياب | اسم العميل الذي يدخله المتجر؛ لا ينشئ حساب عميل. |
+| `customer_phone` | `varchar(10)` | نعم | اختياري؛ نص موحد | هاتف العميل؛ ليس شرط بدء التوصيل أو إتمامه. |
+| `delivery_notes` | `text` | نعم | اختياري | ملاحظات التسليم؛ مستقلة عن تعليمات الاستلام. |
+| `pickup_instructions` | `text` | نعم | اختياري | تعليمات استلام الطلب من المتجر. |
+| `delivery_fee_fils` | `bigint` | لا | CHECK >=0؛ مضاعف 500 حسب القاعدة السابقة | أجرة التوصيل الكاملة المثبتة عند إنشاء الطلب. |
+| `commission_rate_bps_snapshot` | `integer` | نعم | CHECK 0..10000؛ مقترن بمبلغ اللقطة | النسبة المثبتة في نقطة التثبيت المعتمدة، لا قبلها تلقائياً. |
+| `commission_amount_fils_snapshot` | `bigint` | نعم | CHECK >=0؛ لا يتجاوز الأجرة | مبلغ العمولة بالفلس بعد التقريب المتفق عليه. |
+| `scheduled_pickup_at` | `timestamptz` | نعم | مطلوب إذا كان kind=scheduled | موعد الاستلام المجدول؛ دلالة المنطقة الزمنية تحتاج استكمال العقد. |
+| `pickup_arrived_at` | `timestamptz` | نعم | أول وصول مثبت من السيرفر؛ لا يؤخذ من ساعة الجهاز | زر وصلت للمتجر للكابتن؛ وجوده يغلق إلغاء التاجر لهذا الطلب. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | وقت إنشاء الطلب. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | آخر تغيير. |
+| `delivered_at` | `timestamptz` | نعم | مطلوب عند delivered | وقت إتمام التسليم المؤكد. |
+| `cancelled_at` | `timestamptz` | نعم | مطلوب عند cancelled | وقت الإلغاء المؤكد. |
+
+<details><summary>R2 notes</summary>
+
+- حالات الطلب السابقة: pending_dispatch, awaiting_captain, offered_privately, accepted, heading_to_pickup, picked_up, on_the_way, delivered, cancelled, dispatch_expired.
+- أسماء الحالات أعلاه هي القاعدة الحالية المعروفة؛ لا يغيّر العميل الحالة بـPATCH عام ولا يضيف حالات مخترعة.
+- لقطة العمولة: أول توزيع عام للطلب الفوري؛ أو نقطة القبول/الإسناد الخاص المعتمدة؛ أو تأكيد الأدمن لالتزام مجدول. لا تفترض تثبيتها عند إنشاء كل طلب.
+- يكون حقلا لقطة العمولة معاً NULL قبل نقطة التثبيت، ومعاً بقيمة بعدها. لا يُحوّل NULL إلى عمولة صفر.
+- لا توجد أعمدة PIN/OTP أو محاولات تحقق أو قفل استلام: صاحب المشروع ألغى رمز الاستلام تماماً.
+- تم الاستلام يؤكدها السيرفر دون رمز؛ زر بدء التوصيل المنفصل يبقى، ثم إتمام التسليم.
+- الطلبات السابقة ليست نسخة في جدول ثان؛ هي قراءات من هذا السجل وإسناداته وأحداثه.
+- يحافظ السجل التاريخي على تفاصيل الطلب اللازمة؛ سياسة حذف/تعمية بيانات العميل لم تُحسم ولا يُفهم snapshot على أنه احتفاظ أبدي بالمعلومات الشخصية.
+- الإسناد الحالي يستخرج من order_assignments، فلا نضيف captain_id حالياً كمصدر ثان مستقل قد يتعارض.
+- قرار R2: إذا غاب هاتف العميل يأخذه الكابتن من المتجر ثم يتواصل خارج النظام في الإصدار الأول. الهاتف يبقى اختيارياً ولا نخترع حساب عميل أو GPS له.
+- زر «وصلت للمتجر» مستقل عن «تم الاستلام»: يسجل السيرفر pickup_arrived_at وحدث pickup_arrived مع الإسناد الجاري والمنفذ. لا نضيف حالة Order جديدة لمجرد حفظ الوصول.
+- إلغاء Merchant مسموح لطلب فرعه قبل أول وصول فقط: pickup_arrived_at=NULL، ولم يستلم/يسلم الطلب، والطلب غير منتهٍ. الفحص والتحديث في معاملة لمنع السباق مع الوصول.
+- لا يملك الكابتن أمر إلغاء. Admin مخول بالإلغاء عبر مراحل الطلب؛ ما بعد الاستلام لا يمنح Merchant استثناءً.
+- إلغاء الأدمن لعملية اكتملت وخصمت عمولتها يحتاج سياسة تصحيح/تسوية؛ صلاحية الأدمن لا تحسم مبلغ العكس. لا نمحو delivered_at أو Ledger، ولا نعكس خصماً تلقائياً بلا قرار.
+- الإلغاء يسجل الفاعل والسبب/الوقت في order_events، ويسحب العروض وينهي الإسناد/الالتزام مع الحدث وOutbox؛ لا حجز عمولة لفكه.
+- تم الاستلام يتطلب الوصول المثبت من الكابتن الجاري؛ لا يدمج الزرين ولا يتيح الاستلام تجاوز خطوة الوصول. معالجة الوصول أو الاستلام الخاطئ للأدمن بإجراء مدقق.
+- التحصيل النقدي أو CliQ للوجبة وأجرة التوصيل خارج نطاق الإصدار الأول؛ لا ندعي أن delivery_fee_fils إيصال تحصيل أو قيد شراء وجبة.
+
+</details>
+
+## orders.order_assignments
+
+**تاريخ مسؤولية الكابتن عن الطلب** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الإسناد؛ يحمل في الأوامر لمنع قبول أمر من إسناد قديم. |
+| `order_id` | `uuid` | لا | FK -> orders.orders.id | الطلب. |
+| `captain_user_id` | `uuid` | لا | FK -> accounts.captains.user_id | الكابتن المسؤول في هذه الفترة. |
+| `started_at` | `timestamptz` | لا | وقت السيرفر | بداية مسؤولية التنفيذ الفعلي. |
+| `ended_at` | `timestamptz` | نعم | NULL طالما الإسناد جارٍ | نهاية الإسناد بتسليم/إلغاء/نقل. |
+| `start_reason` | `text` | لا | وصف تقني مقترح للقبول أو الإسناد | سبب بداية الإسناد. |
+| `end_reason` | `text` | نعم | مطلوب عند إنهاء الإسناد حسب العقد | تسليم، إلغاء أو إعادة إسناد؛ القيم التفصيلية تحتاج تثبيتاً. |
+| `actor_user_id` | `uuid` | نعم | FK -> auth.users.id | من أكد القبول/الإسناد؛ NULL لعمل نظام موثق. |
+
+<details><summary>R2 notes</summary>
+
+- إسناد جارٍ واحد للطلب، وتوصيل نشط واحد للكابتن. تفرض بقيود تزامن/فهارس فريدة مناسبة، وليس UI فقط.
+- لا تدخل الالتزامات المجدولة المستقبلية في هذا القيد قبل تفعيلها كتوصيل فعلي.
+- لا يعاد استخدام إسناد انتهى؛ النقل يغلق السابق وينشئ إسناداً جديداً لنفس order_id في معاملة واحدة.
+- الاستعلام عن سجل كابتن والتحقق من ملكيته لا يعتمد على captain_id يرسله العميل بلا تفويض.
+- إتمام التسليم ينهي الإسناد ويحفظ حدثاً وخصماً واحداً في نفس المعاملة.
+- تتبع التاجر يرتبط بهذا assignment_id، وليس بالكابتن وحده؛ عند النقل يسقط تفويض موقع الكابتن السابق ولا تعرض إحداثياته كأنها للكابتن الجديد.
+- للمؤجل ينشأ إسناد التنفيذ عند ضغط الكابتن «بدء الذهاب للاستلام» فقط، لا بمجرد تأكيد الأدمن ولا عند حلول الموعد. الأمر يفحص الكابتن والالتزام وحالة الطلب وعدم وجود توصيل نشط آخر تحت التزامن.
+
+</details>
+
+## orders.order_events
+
+**سجل مراحل وأحداث الطلب** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الحدث. |
+| `order_id` | `uuid` | لا | FK -> orders.orders.id | الطلب. |
+| `assignment_id` | `uuid` | نعم | FK -> orders.order_assignments.id | الإسناد المرتبط إن وجد. |
+| `actor_user_id` | `uuid` | نعم | FK -> auth.users.id | منفذ الإجراء؛ NULL للنظام. |
+| `event_type` | `text` | لا | أسماء تقنية يحددها عقد الأحداث | إنشاء، قبول، استلام، بدء توصيل، تسليم، إلغاء، نقل أو حدث توزيع مهم. |
+| `from_status` | `text` | نعم | من حالات الطلب؛ NULL للإنشاء | الحالة السابقة إن كان حدث انتقال. |
+| `to_status` | `text` | نعم | من حالات الطلب | الحالة اللاحقة؛ بعض الأحداث لا تغير الحالة. |
+| `occurred_at` | `timestamptz` | لا | وقت السيرفر | وقت وقوع الحدث. |
+| `reason` | `text` | نعم | سبب مدقق بلا أسرار | توضيح الإلغاء/النقل أو الاستثناء عند الحاجة. |
+| `operation_id` | `uuid` | نعم | FK -> system.idempotency_records.id | العملية التي أنتجت الحدث إن كانت أمراً قابلاً لإعادة المحاولة. |
+
+<details><summary>R2 notes</summary>
+
+- سجل تاريخي Append-only. لا يوضع فيه Password أو PIN أو Token أو نسخة عشوائية من كامل الطلب.
+- لا يعوض عن Wallet Ledger؛ الأثر المالي له سجل وقيود مستقلة.
+- تسوية ما بعد الاستلام/التعويضات تبقى Admin-only؛ نموذج الحادث والتسوية التفصيلي ليس محسوماً في هذا الملف.
+- أحداث R2: scheduled_captain_started، وpickup_arrived، وmerchant_cancelled/admin_cancelled أسماء تقنية مقترحة. كل حدث يحمل المنفذ والإسناد والوقت؛ يلزم تحقق الدور والملكية في السيرفر.
+
+</details>
+
+## orders.scheduled_commitments
+
+**الالتزامات المستقبلية المؤكدة** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الالتزام. |
+| `order_id` | `uuid` | لا | FK -> orders.orders.id | الطلب المجدول. |
+| `captain_user_id` | `uuid` | لا | FK -> accounts.captains.user_id | الكابتن الذي أكد الأدمن التطوع له. |
+| `confirmed_by_user_id` | `uuid` | لا | FK -> auth.users.id | الأدمن الذي أكد الإسناد المستقبلي. |
+| `confirmed_at` | `timestamptz` | لا | وقت السيرفر | وقت التأكيد اليدوي. |
+| `scheduled_pickup_at_snapshot` | `timestamptz` | لا | لقطة الموعد المعتمد | الموعد عند التأكيد؛ سياسة تعديله تحتاج عقداً. |
+| `ended_at` | `timestamptz` | نعم | NULL أثناء سريان الالتزام | وقت إلغائه أو تفعيله/استبداله وفق العقد. |
+| `end_reason` | `text` | نعم | قائمة القيم تحتاج استكمالاً | سبب نهاية الالتزام. |
+| `activated_assignment_id` | `uuid` | نعم | FK -> orders.order_assignments.id | الإسناد الفعلي عند تفعيل التوصيل. |
+
+<details><summary>R2 notes</summary>
+
+- التاجر ينشئ طلباً مؤجلاً يصل إلى الأدمن. يتواصل الأدمن خارج النظام عبر WhatsApp، ثم يختار الكابتن المتفرغ ويثبت الالتزام.
+- لا نحفظ رسائل WhatsApp ولا ننفذ إسناداً تلقائياً اعتماداً على تفاعل خارجي.
+- التأكيد يظهر الطلب في قائمة الكابتن المؤجلة وزر «بدء الذهاب للاستلام»؛ لا قبول ثانٍ ولا رحلة نشطة ولا كشف GPS للتاجر قبل ضغط البداية.
+- زر البداية يستدعي أمراً idempotent: تحقق هوية الكابتن والالتزام الساري وعدم الإلغاء/التعارض، ثم إنشاء الإسناد وتعبئة activated_assignment_id وتسجيل الحدث ونقل الطلب إلى heading_to_pickup في معاملة واحدة.
+- بعد البداية: وصلت للمتجر -> تم الاستلام دون رمز -> بدء التوصيل المنفصل -> تم التسليم.
+- الموعد لا يبدأ الرحلة تلقائياً. تغيير الموعد بعد التأكيد وحد البدء المبكر وعدم الحضور/التأخير تبقى تفاصيل سياسة مفتوحة، ولا نعيد اعتماد مؤقتات 30 دقيقة/ساعة كقرار جديد.
+- يمنع تفعيل الالتزام مرتين، ولا تمسح الالتزامات القديمة عند الاستبدال/الإلغاء. مستقبل واحد أو أكثر لا يساوي رحلات نشطة متعددة.
+
+</details>
+
+## dispatch.settings
+
+**التحكم العام بالتوزيع** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `smallint` | لا | PK؛ صف واحد، القيمة 1 | إعداد التوزيع العام. |
+| `public_dispatch_enabled` | `boolean` | لا | قرار أدمن؛ لا افتراض لقيمته الابتدائية | مفتاح Broadcast ON/OFF. |
+| `initial_radius_m` | `integer` | لا | القيمة المطلوبة حالياً 3000 | نصف قطر البداية حول نقطة استلام المتجر. |
+| `maximum_radius_m` | `integer` | لا | القيمة المطلوبة حالياً 10000 | الحد الأقصى للتوزيع التلقائي. |
+| `batch_size` | `integer` | لا | CHECK >0؛ خط الأساس السابق 3 | عدد الكباتن الجدد في الدفعة. |
+| `batch_window_seconds` | `integer` | لا | CHECK >0؛ خط الأساس السابق 60 | زمن انتظار الدفعة، مع فصل سياسة صلاحية العرض نفسه. |
+| `policy_revision` | `bigint` | لا | CHECK >0؛ يزيد عند التعديل | منع عامل توزيع قديم من تطبيق سياسة سُحبت. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | آخر تغيير. |
+| `updated_by_user_id` | `uuid` | لا | FK -> auth.users.id | الأدمن المسؤول. |
+
+<details><summary>R2 notes</summary>
+
+- المؤكد الأحدث: البداية 3km، النهاية 10km، دفعات صغيرة، ثم Admin يدوي؛ لا مرحلة لجميع كباتن المحافظة.
+- 3 كباتن/60 ثانية خط أساس سابق جرى اقتراح الاحتفاظ به، وليس اعتماداً جديداً لعدد الجولات أو العدد الإجمالي للمستلمين.
+- التدرج 3/6/8/10 كان اقتراحاً فقط ولم يؤكده صاحب المشروع؛ لا تثبته في قاعدة البيانات كسياسة نهائية.
+- OFF يسحب العروض العامة غير المقبولة ويوقف الدفعات اللاحقة دون مس العمل المقبول. ON لا يعيد تلقائياً الطلبات المنتظرة يدوياً.
+
+</details>
+
+## dispatch.attempts
+
+**محاولة توزيع تلقائي لطلب** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف المحاولة. |
+| `order_id` | `uuid` | لا | FK -> orders.orders.id | الطلب الجاري توزيعه. |
+| `policy_revision` | `bigint` | لا | نسخة إعداد التشغيل | السياسة التي بدأت بها المحاولة. |
+| `status` | `text` | لا | أسماء تقنية مقترحة؛ لا ينشئ حالة طلب جديدة | جارٍ/مقبول/مستنفد/مسحوب؛ القيم النهائية ضمن عقد التنفيذ. |
+| `started_at` | `timestamptz` | لا | وقت السيرفر | البداية. |
+| `ended_at` | `timestamptz` | نعم | عند الانتهاء | النهاية. |
+| `manual_handoff_at` | `timestamptz` | نعم | عند التحويل للأدمن | دخول الطابور اليدوي، وليس إسناد كابتن تلقائياً. |
+| `end_reason` | `text` | نعم | سبب التشغيل | قبول، استنفاد أو إيقاف Broadcast مثلاً. |
+
+<details><summary>R2 notes</summary>
+
+- محاولة عاملة واحدة للطلب. استئناف محاولات جديدة لا يحصل بصمت للطلبات التي أصبحت يدوية.
+- تحفظ المواعيد/الحالة في PostgreSQL ويستعيد Worker العمل المستحق بعد إعادة التشغيل.
+- عدد الدفعات/مدة المحاولة الكلية/سياسة إعادة العرض لم تحسم.
+
+</details>
+
+## dispatch.batches
+
+**الدفعات والنطاقات الفعلية** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الدفعة. |
+| `attempt_id` | `uuid` | لا | FK -> dispatch.attempts.id | محاولة التوزيع. |
+| `batch_number` | `integer` | لا | CHECK >0؛ UNIQUE مع attempt_id | ترتيب الدفعة، دون افتراض 3 جولات فقط. |
+| `radius_m` | `integer` | لا | موجب ولا يتجاوز 10000 للتوزيع التلقائي | نصف القطر المستخدم فعلياً. |
+| `opened_at` | `timestamptz` | لا | وقت السيرفر | بداية إرسال هذه الدفعة. |
+| `window_ends_at` | `timestamptz` | لا | CHECK > opened_at | موعد تقدم العامل؛ ليس بالضرورة انتهاء جميع العروض السابقة. |
+| `closed_at` | `timestamptz` | نعم | عند إغلاق الدفعة | نهاية عمل الدفعة. |
+
+<details><summary>R2 notes</summary>
+
+- أول نطاق يبدأ 3000m. النطاقات الوسيطة وعدد الدفعات داخل كل نطاق ما زالت مفتوحة.
+- عدد المستلمين يضبط حسب batch_size؛ توسيع النطاق لا يعني إرسالاً جماعياً لكل من فيه.
+- لا يُعدّ إغلاق نافذة الدفعة قراراً ضمنياً بشأن انتهاء عروض سابقة؛ تلك السياسة تحتاج حسمًا.
+
+</details>
+
+## dispatch.order_offers
+
+**العرض الموجه لكابتن مؤهل** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف العرض الذي يستخدمه أمر القبول. |
+| `order_id` | `uuid` | لا | FK -> orders.orders.id | الطلب؛ المتجر المصدر يستخرج من الطلب. |
+| `captain_user_id` | `uuid` | لا | FK -> accounts.captains.user_id | الكابتن المستلم. |
+| `batch_id` | `uuid` | نعم | FK -> dispatch.batches.id | موجود للعروض العامة؛ قد يغيب للعرض الخاص. |
+| `offer_mode` | `text` | لا | public_dispatch / admin_private حالياً | المطعم الذي يختار كابتناً بنفسه ما زال قراراً مفتوحاً. |
+| `status` | `text` | لا | قيم تقنية: open/accepted/expired/withdrawn؛ declined للتاريخ المدعوم | حالة العرض التي يقررها السيرفر. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | وقت تقديم العرض. |
+| `expires_at` | `timestamptz` | لا | CHECK > created_at | الموعد النهائي الفعلي للقبول حسب السياسة التي ستعتمد. |
+| `responded_at` | `timestamptz` | نعم | عند رد مؤكد | وقت القبول أو رفض قديم محفوظ. |
+| `withdrawn_at` | `timestamptz` | نعم | عند سحب العرض | قبول شخص آخر أو قرار إيقاف عام. |
+
+<details><summary>R2 notes</summary>
+
+- العرض ليس إسناداً. أول قبول صحيح ذرياً ينشئ/يؤكد الإسناد ويبطل العروض المنافسة.
+- فحص الأهلية والانتهاء ووجود طلب جارٍ يعاد عند القبول في السيرفر.
+- لا تكرار للعرض نفسه على كابتن داخل محاولة التوزيع؛ مفاتيح منع التكرار النهائية مرتبطة بقرار إعادة المحاولة المفتوح.
+- واجهتا Home ونافذة الطلب الجديد بلا زر رفض الآن. السجل القديم أو عقد decline غير المستخدم لا يمحيان تلقائياً.
+- إغلاق الورقة أو الضغط على لاحقاً لا ينشئ رفضاً ولا إلغاءً ولا قبولاً.
+- العرض الخاص من الأدمن لكابتن واحد مدته السابقة دقيقتان؛ الفشل/الانتهاء يعيده للأدمن دون cascade تلقائي.
+- لا نفترض أن المتجر يملك صلاحية اختيار كابتن مباشرة؛ هذا السؤال لم يجب عنه بعد.
+- لا تخزن تفاصيل العميل الشخصية في حمولة عامة/Push؛ تعرض للكابتن المعني عبر القراءة المصرح بها.
+
+</details>
+
+## finance.wallets
+
+**محفظة الكابتن** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف المحفظة. |
+| `captain_user_id` | `uuid` | لا | UNIQUE؛ FK -> accounts.captains.user_id | محفظة واحدة لكل كابتن. |
+| `balance_fils` | `bigint` | لا | قيمة مالية؛ قد تكون سالبة | الرصيد الحالي، مطابق لحركات السجل ضمن نفس المعاملة. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | وقت الإنشاء. |
+| `updated_at` | `timestamptz` | لا | وقت السيرفر | وقت آخر حركة. |
+
+<details><summary>R2 notes</summary>
+
+- لا حقول held_balance أو reserved_commission أو available_after_hold؛ حجز العمولة أُلغي نهائياً.
+- لا يفرض CHECK عام balance<=5000 على كل الحالات: السقف 5000 فلس يطبق على الرصيد الناتج عن شحن جديد، ولا يعيد كتابة أرصدة تاريخية فوق السقف.
+- لا يفرض CHECK balance>=-1000 لأن نقطة تطبيق الحد السلبي بعد إلغاء الحجز لم تحسم.
+- الرصيد الحالي ملخص يحفظ متسقاً مع Ledger؛ لا يحسب داخل Flutter ولا يقص إلى حدود العرض.
+- الرصيد الابتدائي لا ينشأ من قيمة Demo؛ أي رصيد افتتاحي حقيقي يحتاج قيداً مالياً موثقاً.
+
+</details>
+
+## finance.wallet_recharges
+
+**شحن خارجي تحقّق منه الأدمن** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف إثبات الشحن المؤكد. |
+| `wallet_id` | `uuid` | لا | FK -> finance.wallets.id | المحفظة المستفيدة. |
+| `amount_fils` | `bigint` | لا | CHECK >0 | قيمة الشحن بالفلس؛ ليست محدودة وحدها بـ5000. |
+| `transfer_method` | `text` | لا | نوع وسيلة التحويل الخارجي المعتمدة | CliQ/بنك/محفظة خارجية وفق التنفيذ. |
+| `external_reference` | `text` | نعم | صيغة/تفرد المرجع يحتاجان استكمالاً | المرجع الخارجي الذي تحقق منه الأدمن. |
+| `confirmed_by_user_id` | `uuid` | لا | FK -> auth.users.id | الأدمن الذي أكد الاستلام. |
+| `confirmed_at` | `timestamptz` | لا | وقت السيرفر | وقت اعتماد الشحن. |
+
+<details><summary>R2 notes</summary>
+
+- لا يوجد طلب شحن أو دفع من واجهة الكابتن؛ هذا سجل Admin بعد التحقق الخارجي.
+- ينشئ السجل وقيد recharge_credit ويحدّث الرصيد في معاملة واحدة، مع منع تكرار نفس العملية.
+- مثال: رصيد -1000 + شحن 6000 = 5000 مسموح وفق القواعد الأخرى؛ رصيد 4000 + 1001 مرفوض.
+- منع تسجيل الحوالة الخارجية نفسها كعمليتين مختلفتين يحتاج مرجعاً خارجياً وقاعدة تفرد موثوقة؛ المفتاح العشوائي وحده لا يثبت عدم تكرار الحوالة.
+- وجود السجل في القاعدة لا يعيد سجل الشحن إلى واجهة الكابتن التي تعرض الخصومات فقط.
+
+</details>
+
+## finance.wallet_entries
+
+**سجل الحركات المالية غير القابل لإعادة الكتابة** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الحركة المالية. |
+| `wallet_id` | `uuid` | لا | FK -> finance.wallets.id | المحفظة. |
+| `entry_type` | `text` | لا | recharge_credit / commission_debit / manual_adjustment | نوع الحركة؛ لا نوع حجز عمولة جديد. |
+| `delta_fils` | `bigint` | لا | شحن >0؛ عمولة <=0؛ تعديل يدوي !=0 | التغير في الرصيد بالفلس؛ لا نحول عمولة صفر إلى خصم غير صفري. |
+| `order_id` | `uuid` | نعم | FK -> orders.orders.id | مطلوب لعمولة إتمام طلب. |
+| `recharge_id` | `uuid` | نعم | FK -> finance.wallet_recharges.id | مطلوب لقيد الشحن المؤكد. |
+| `financial_effect_id` | `uuid` | لا | UNIQUE | هوية مالية ثابتة لمنع تكرار الأثر. |
+| `actor_user_id` | `uuid` | نعم | FK -> auth.users.id | الأدمن/المنفذ؛ NULL لخصم النظام المؤكد. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | وقت القيد. |
+| `reason` | `text` | نعم | مطلوب للتعديل اليدوي وفق العقد | توضيح التصحيح أو التسوية المدققة. |
+
+<details><summary>R2 notes</summary>
+
+- Append-only؛ التصحيح المالي قيد جديد موثق، لا UPDATE للمبلغ القديم ولا DELETE للدليل المالي.
+- يمنع تكرار commission_debit لنفس order_id بقيد فريد مشروط مناسب إضافةً إلى financial_effect_id.
+- عمولة التسليم تساوي سالب commission_amount_fils_snapshot؛ لا يحسبها التطبيق من نسبة حية.
+- إذا كان مبلغ العمولة المثبت صفراً، يسمح التمثيل المقترح بأثر صفري دون إنقاص الرصيد؛ يراجع عقد سجل العرض ولا نخترع خصماً أدنى.
+- ينفذ الخصم مرة عند إتمام التسليم فقط؛ القبول والاستلام وبدء التوصيل لا تخصم.
+- على إعادة الإسناد يشحن فقط حساب الكابتن الذي أكمل التسليم، وتسويات الأدمن منفصلة ومدققة.
+- القيد recharge_credit يرتبط بسجل شحن واحد، مع قيد يمنع قيدي شحن لنفس recharge_id.
+- واجهة الخصومات تقرأ commission_debit للكابتن، ضمن نافذة العرض السابقة 7 أيام؛ القاعدة لا تحذف السجلات الأقدم.
+- استعلام السجل يربط الطلب للحصول على اسم المتجر والمنطقة، دون إعادة نسخهما في كل قيد إلا إذا أثبت تصميم التاريخ الحاجة.
+
+</details>
+
+## system.idempotency_records
+
+**منع تكرار الأوامر عند إعادة المحاولة** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف سجل العملية. |
+| `actor_user_id` | `uuid` | لا | FK -> auth.users.id | المستخدم الذي أرسل الأمر. |
+| `operation_key` | `text` | لا | UNIQUE مع actor_user_id وcommand_type | المفتاح الذي يعاد نفسه لنفس محاولة العمل، وصيغته النهائية ضمن العقد. |
+| `command_type` | `text` | لا | نوع أمر أعمال محدد | قبول/استلام/بدء/تسليم/شحن/تعديل، حسب العقد. |
+| `target_order_id` | `uuid` | نعم | FK -> orders.orders.id | الطلب إن كانت العملية تخص طلباً. |
+| `request_fingerprint` | `text` | لا | بصمة مدخلات مطبعة لا تحوي كلمة مرور | رفض استخدام نفس المفتاح مع مدخلات مختلفة. |
+| `processing_state` | `text` | لا | processing / completed قيم تقنية مقترحة | حالة المعالجة، لا حالة الطلب. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | بدء العملية. |
+| `completed_at` | `timestamptz` | نعم | عند حسم نتيجة الأمر | وقت حسم التنفيذ. |
+| `response_code` | `smallint` | نعم | كود استجابة عند الحسم | إعادة النتيجة المناسبة للعميل. |
+| `response_payload` | `jsonb` | نعم | نتيجة أعمال محدودة فقط | مثل معرف إيصال التسليم؛ لا Password/Token/نسخة ملف عميل. |
+
+<details><summary>R2 notes</summary>
+
+- UNIQUE(actor_user_id, command_type, operation_key) مع فحص fingerprint وتنفيذ ذري تحت التزامن.
+- انقطاع الرد لا يعني فشل الأثر ولا نجاحه؛ lookup/إعادة المحاولة بالمفتاح نفسه يصالحان النتيجة.
+- مدة الاحتفاظ والتنظيف تحتاج عقداً؛ لا يجوز تنظيف سجل العملية بما يسمح بإعادة خصم تاريخي، لذلك قيد الأثر المالي مستقل ودائم وفق سياسة السجل.
+- لا تستعمل هذه الآلية لتخزين ردود Auth المحتوية على توكنات خام.
+
+</details>
+
+## system.outbox_messages
+
+**إرسال أحداث الأعمال بعد حفظ العملية** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف الحدث الثابت. |
+| `event_type` | `text` | لا | عقد أحداث يحدد لاحقاً | نوع تغيير أعمال مؤكد. |
+| `aggregate_id` | `uuid` | لا | مرجع منطقي حسب event_type، وليس FK عاماً وهمياً | الطلب/المحفظة/الحساب المعني. |
+| `payload` | `jsonb` | لا | حمولة محدودة ومصرح بها | بيانات إرسال التنبيه أو invalidation وفق العقد. |
+| `created_at` | `timestamptz` | لا | وقت السيرفر | يسجل داخل نفس معاملة العملية الأصلية. |
+| `next_attempt_at` | `timestamptz` | لا | موعد المحاولة المستحقة | خدمة خلفية تستعيد العمل بعد إعادة التشغيل. |
+| `attempt_count` | `integer` | لا | DEFAULT 0؛ CHECK >=0 | عدد محاولات الإرسال. |
+| `processed_at` | `timestamptz` | نعم | عند نجاح التسليم للوجهة المقصودة | ليس إثبات أن المستخدم شاهد Push. |
+| `lease_until` | `timestamptz` | نعم | اختيار تقني للعامل؛ عقد القفل يحدد بالتنفيذ | منع عاملين من معالجة نفس الصف دون تنسيق. |
+| `last_error_code` | `text` | نعم | كود منقح بلا بيانات شخصية/أسرار | التشخيص دون تخزين استجابة حساسة. |
+
+<details><summary>R2 notes</summary>
+
+- للأحداث المهمة مثل الإسناد والتسليم والعمولة/الإدارة، وليس لكل عينة GPS.
+- التنفيذ قد يعيد الإرسال؛ المستهلكون يتعاملون مع التكرار. لا يدعي النظام ضمان مشاهدة الإشعار.
+- معلومات العميل الشخصية لا تدخل Push. SignalR/Push لا يستبدلان قراءة حالة الطلب من السيرفر.
+- لا ينشئ Outbox شاشة سجل إشعارات ألغيت.
+
+</details>
+
+## system.audit_events
+
+**تدقيق إجراءات الإدارة والأمان** · جدول تخزين مقترح · status: **proposed (R2)**
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `id` | `uuid` | لا | PK | معرف حدث التدقيق. |
+| `actor_user_id` | `uuid` | نعم | FK -> auth.users.id | منفذ الإجراء؛ قد يكون NULL لحدث نظام/محاولة دخول مجهولة. |
+| `subject_user_id` | `uuid` | نعم | FK -> auth.users.id | الحساب المتأثر إن وجد. |
+| `session_id` | `uuid` | نعم | FK -> auth.user_sessions.id | الجلسة المرتبطة إن وجدت. |
+| `event_type` | `text` | لا | عقد رموز يراجع لاحقاً | إنشاء/إيقاف حساب، تعديل صلاحية، إعداد عمولة أو إجراء إداري. |
+| `resource_type` | `text` | نعم | اسم نوع المورد | مورد غير مستخدم مثل إعداد عام. |
+| `resource_id` | `text` | نعم | مرجع منطقي بحسب النوع | لا ينشئ FK يشير لجداول مختلفة حسب القيمة. |
+| `outcome` | `text` | لا | نجاح/رفض/فشل وفق العقد | النتيجة المدققة. |
+| `occurred_at` | `timestamptz` | لا | وقت السيرفر | وقت الحدث. |
+| `reason` | `text` | نعم | نص محدود ومنقح | سبب الإجراء دون أسرار أو نسخ بيانات شخصية. |
+| `changes` | `jsonb` | نعم | حقول مسموحة محدودة بلا أسرار | قبل/بعد تعديلات الإدارة مثل admin_rating؛ لا كلمات مرور أو توكنات أو محتوى WhatsApp. |
+
+<details><summary>R2 notes</summary>
+
+- هذا هو سجل التدقيق المشترك المقترح، بدلاً من تكرار جدول AuthAudit وآخر AdminAudit بلا حاجة.
+- لا يخزن Password أو PasswordHash أو Access/Refresh Token أو كامل تفاصيل العميل.
+- ليس بديلاً عن أحداث الطلب أو Wallet Ledger. سياسة الاحتفاظ/التعمية وتعارضها مع حذف الحساب تحتاج حسمًا.
+- تعديل تقييم الأدمن يسجل captain_user_id كمرجع منطقي إلى الحساب، والمنفذ، والوقت، وchanges بقيمتي before/after. سجل التدقيق لا يصبح API عاماً للتاجر.
+
+</details>
+
+## readmodels.captain_rating_summary
+
+**التقييم الحالي للكابتن** · نموذج قراءة مشتق من تقييم الأدمن الحالي · status: **proposed (R2)** · read model (derived, no storage)
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `captain_user_id` | `uuid` | لا | مرجع -> accounts.captains.user_id | صاحب التقييم. |
+| `rating_value` | `numeric` | نعم | مرجع -> accounts.captains.admin_rating | تقييم الأدمن الحالي من خمسة؛ NULL بلا تقييم. |
+| `rated_at` | `timestamptz` | نعم | مرجع -> accounts.captains.rated_at | آخر تقييم؛ لا يعرض هوية الأدمن للتاجر/الكابتن. |
+
+<details><summary>R2 notes</summary>
+
+- المصدر accounts.captains.admin_rating؛ لا average_rating أو ratings_count أو تجميع آراء في النسخة الأولى.
+- الكابتن يرى النجوم والقيمة من خمسة، ويظهر غياب التقييم بوضوح. العرض لا يحسب قيمة مختلفة عن السيرفر.
+- تغيير التقييم للأدمن وحده مع التدقيق. سجل التقييمات من audit_events عند حاجة الإدارة؛ لا جدول حقائق خاماً جديداً بلا حاجة.
+
+</details>
+
+## readmodels.captain_delivery_statistics
+
+**الإحصاءات منذ بدء عمل الكابتن** · نموذج قراءة مشتق؛ ليس جدول حقائق مستقلاً · status: **proposed (R2)** · read model (derived, no storage)
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `captain_user_id` | `uuid` | لا | مرجع -> accounts.captains.user_id | الكابتن. |
+| `delivered_orders_count` | `bigint` | لا | >=0؛ ناتج تجميع موثوق | جميع الطلبات المسلمة التي أكملها منذ بدء العمل. |
+| `earnings_fils` | `bigint` | نعم | صافي أجور الطلبات المسلمة ناقص عمولتها المثبتة؛ NULL إذا نقصت لقطات لازمة | مجموع delivery_fee_fils - commission_amount_fils_snapshot للطلبات التي أتمها الكابتن. |
+
+<details><summary>R2 notes</summary>
+
+- إجمالي منذ بدء العمل: delivered_orders_count لطلبات الكابتن التي أتمها، وearnings_fils صافي أجور التوصيل بعد العمولة المثبتة لكل طلب.
+- تربط الطلبات بإسناد الكابتن الذي أتم التسليم؛ لا يحتسب طلب أعيد إسناده لكابتن لم يكمله، ولا تجمع الإسنادات المتعددة فتكرر الطلب.
+- لا تستخدم نسبة العمولة الحالية لإعادة حساب طلب قديم. snapshot=NULL ليست عمولة صفر؛ يعاد الصافي غير متاح عند نقص بيانات لازمة حتى معالجة المصدر.
+- الصافي هنا بعد عمولة شهم، وليس بعد الوقود والمصاريف الشخصية. الشحن ليس ربحاً، وثمن الوجبة الذي يمر بيد الكابتن ليس أجرة توصيل.
+- لا تحصر الملخص بنافذة سجل الخصومات. معالجة إلغاء عملية مكتملة/عكسها المالي ما زالت تحتاج سياسة صريحة.
+
+</details>
+
+## readmodels.captain_completed_deliveries
+
+**سجل الرحلات وتفاصيل الطلب السابق** · نموذج قراءة مشتق من الطلبات والإسنادات · status: **proposed (R2)** · read model (derived, no storage)
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `order_id` | `uuid` | لا | مرجع -> orders.orders.id | الطلب المسلم. |
+| `assignment_id` | `uuid` | لا | مرجع -> orders.order_assignments.id | إسناد الكابتن الذي أتم التسليم. |
+| `captain_user_id` | `uuid` | لا | مرجع -> accounts.captains.user_id | صاحب سجل الإكمال المصرح به. |
+| `merchant_name` | `text` | لا | من لقطة الطلب | اسم المتجر التاريخي. |
+| `destination_area_name` | `text` | لا | من لقطة الطلب | منطقة العميل. |
+| `customer_name` | `text` | نعم | من الطلب؛ حسب سياسة الإتاحة/الاحتفاظ | اسم العميل الاختياري. |
+| `customer_phone` | `varchar(10)` | نعم | من الطلب؛ حسب سياسة الإتاحة/الاحتفاظ | هاتف العميل الاختياري. |
+| `delivery_notes` | `text` | نعم | من الطلب | ملاحظات التسليم الاختيارية. |
+| `delivery_fee_fils` | `bigint` | لا | من لقطة الطلب | أجرة التوصيل الكاملة، لا مبلغ الخصم. |
+| `delivered_at` | `timestamptz` | لا | من الطلب المؤكد | وقت الإتمام. |
+
+<details><summary>R2 notes</summary>
+
+- READ MODEL/استعلام مقترح من الجداول الأصلية؛ لا جدول PreviousOrders ينسخ الطلب عند التسليم.
+- صفحة تفاصيل كل طلب سابق تقرأ السجل الصحيح الخاص بالكابتن. فراغ الحقول الاختيارية يخفي صفوفها.
+- لا تثبت إتاحة تاريخية غير محدودة لبيانات العميل؛ مدة الاحتفاظ/التعمية لا تزال مفتوحة.
+- القراءة المرقمة/بالمؤشر تمنع تنزيل كل السجل دفعة واحدة، ولا تستدعي API تفاصيل لكل صف تلقائياً.
+
+</details>
+
+## readmodels.merchant_account_status
+
+**وجود حساب التاجر وحالته — قراءة إدارية** · نموذج قراءة إداري مشتق؛ لا جدول has_account مستقل · status: **proposed (R2)** · read model (derived, no storage)
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `merchant_id` | `uuid` | لا | مرجع -> accounts.merchants.id | الفرع المستقل. |
+| `user_id` | `uuid` | لا | مرجع -> accounts.merchants.user_id | حساب الفرع الوحيد. |
+| `merchant_is_active` | `boolean` | لا | مرجع -> accounts.merchants.is_active | تفعيل الجهة التجارية. |
+| `login_is_active` | `boolean` | لا | مرجع -> auth.users.is_active | تفعيل حساب الدخول؛ لا يضمن وحده صلاحية الجلسة أو غياب القفل. |
+| `created_at` | `timestamptz` | لا | مرجع -> accounts.merchants.created_at | وقت إنشاء الفرع. |
+| `updated_at` | `timestamptz` | لا | مرجع -> accounts.merchants.updated_at | تعديل بيانات الفرع؛ ليس توقيتاً جامعاً لكل Auth. |
+
+<details><summary>R2 notes</summary>
+
+- قراءة إدارية لحساب واحد لكل فرع. أزيلت linked_accounts_count/has_login_account لأن وجود مرجع حساب غير NULL شرط إنشاء الفرع الناجح.
+- التعطيل لا يعني أن الحساب غير موجود. الأدمن يدير نشاط الحساب والمتجر والجلسات؛ الحذف الفعلي يحتاج سياسة احتفاظ مستقلة.
+- لا تعاد كلمة مرور أو Hash أو Token للإدارة أو التاجر.
+
+</details>
+
+## readmodels.merchant_order_history
+
+**قائمة طلبات المتجر الحالية والسابقة** · نموذج قراءة من orders والإسنادات؛ لا جدول سجل طلبات مكرر · status: **proposed (R2)** · read model (derived, no storage)
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `order_id` | `uuid` | لا | مرجع -> orders.orders.id | معرف الطلب الأصلي دون إنشاء MerchantOrderId جديد. |
+| `merchant_id` | `uuid` | لا | مرجع -> orders.orders.merchant_id | أساس فلترة الملكية في السيرفر. |
+| `order_kind` | `text` | لا | مرجع -> orders.orders.order_kind | فوري أو مؤجل؛ ليس حالة نجاح/فشل. |
+| `status` | `text` | لا | مرجع -> orders.orders.status | الحالة الحالية ضمن الحالات المعتمدة. |
+| `destination_area_id` | `uuid` | لا | مرجع -> orders.orders.destination_area_id | منطقة التسليم. |
+| `destination_area_name` | `text` | لا | مرجع -> orders.orders.destination_area_name_snapshot | الاسم المحفوظ للطلب تاريخياً. |
+| `delivery_fee_fils` | `bigint` | لا | مرجع -> orders.orders.delivery_fee_fils | الأجرة الكاملة دون خصم عمولة من قيمة التوصيل. |
+| `scheduled_pickup_at` | `timestamptz` | نعم | مرجع -> orders.orders.scheduled_pickup_at | موعد الطلب المؤجل، NULL للفوري. |
+| `created_at` | `timestamptz` | لا | مرجع -> orders.orders.created_at | الإنشاء؛ مع order_id لترتيب الصفحات بثبات. |
+| `updated_at` | `timestamptz` | لا | مرجع -> orders.orders.updated_at | آخر تعديل للطلب. |
+| `delivered_at` | `timestamptz` | نعم | مرجع -> orders.orders.delivered_at | التسليم الفعلي إذا تم. |
+| `cancelled_at` | `timestamptz` | نعم | مرجع -> orders.orders.cancelled_at | الإلغاء إذا تم. |
+| `current_assignment_id` | `uuid` | نعم | مرجع -> orders.order_assignments.id | الإسناد الجاري فقط؛ NULL بعد إقفاله أو قبل وجوده. |
+| `current_captain_first_name` | `text` | نعم | مشتق من الإسناد الجاري وuser_profiles | الاسم الأول للكابتن الجاري فقط وفق السياسة نفسها، ولا يظهر الهاتف أو GPS في سجل التاجر. |
+
+<details><summary>R2 notes</summary>
+
+- نفس المصدر يخدم تبويبات الفوري والمؤجل والجاري والسابق بفلاتر مناسبة، ولا توجد نسخة للطلب في كل تبويب.
+- السجل يشمل الطلبات المسلمة والملغاة والمنتهية دون قبول عند طلبها بالفلاتر، وليس المسلمة فقط.
+- الكابتن الذي أتم طلباً سابقاً يستخرج من الإسناد النهائي المرتبط بحدث التسليم، لا من current_assignment_id الذي يصبح NULL بعد النهاية. لا يعرض كابتن مجدول مستقبلي على أنه كابتن تنفيذ جارٍ.
+- تفاصيل طلب واحد تستكمل من orders: اسم/هاتف العميل والملاحظات الاختيارية، منطقة التسليم، الأجرة، لقطة المتجر/الاستلام والمراحل المسموح عرضها؛ لا نجلب هذه التفاصيل لكل صف مقدماً.
+- ترقيم Keyset مقترح بالزوج (created_at, order_id) وبحد حجم صفحة؛ لا شرط COUNT شامل مع كل تحديث ولا تحميل كل السجل مرة واحدة.
+- يحتوي اسم العميل/هاتفه في التفاصيل بحسب سياسة الاحتفاظ والتفويض؛ لا تعرض أسباب تدقيق داخلية أو أثر محفظة الكابتن للتاجر.
+- سياسة تقليل بيانات الكابتن تطبق على كل واجهات Merchant، وليس صفحة الخريطة وحدها: اسم أول فقط، لا هاتف ولا اسم كامل ولا GPS في تفاصيل طلب مكتمل أو سجل الطلبات.
+
+</details>
+
+## readmodels.merchant_current_order_tracking
+
+**متابعة الطلب الجاري وموقع الكابتن المسموح** · نموذج قراءة/بث محدود بالتفويض؛ لا أرشيف مسارات GPS · status: **proposed (R2)** · read model (derived, no storage)
+
+| Column | Type | Null | Keys / constraints | Description |
+|---|---|---|---|---|
+| `order_id` | `uuid` | لا | مرجع -> orders.orders.id | الطلب الذي يملكه المتجر المخول. |
+| `merchant_id` | `uuid` | لا | مرجع -> orders.orders.merchant_id | تفويض الملكية؛ لا يؤخذ كدليل من المتصفح وحده. |
+| `order_kind` | `text` | لا | مرجع -> orders.orders.order_kind | فوري/مؤجل. |
+| `order_status` | `text` | لا | مرجع -> orders.orders.status | الحالة الحالية، مستقلة عن صلاحية إشارة GPS. |
+| `assignment_id` | `uuid` | نعم | مرجع -> orders.order_assignments.id | الإسناد الجاري؛ لا يملأ من التزام مؤجل لم يفعل بعد. |
+| `captain_first_name` | `text` | نعم | مشتق من user_profiles وفق تفويض العرض | الاسم الأول للكابتن المخول فقط؛ لا اسم كامل أو هاتف في واجهة التاجر. |
+| `pickup_point` | `geography(Point,4326)` | لا | مرجع -> orders.orders.pickup_point_snapshot | موقع المتجر الذي أنشئ عليه هذا الطلب. |
+| `destination_area_name` | `text` | لا | مرجع -> orders.orders.destination_area_name_snapshot | المنطقة، وليست نقطة GPS للعميل. |
+| `captain_position` | `geography(Point,4326)` | نعم | مشتق من tracking.captain_latest_locations.position | آخر موقع معروف مسموح عرضه؛ لا نسخة جديدة تحفظ لكل تاجر أو طلب. |
+| `accuracy_m` | `double precision` | نعم | مشتق؛ finite >=0 | دقة العينة المعروضة؛ لا يختلق رقم عند غيابها. |
+| `location_captured_at` | `timestamptz` | نعم | مشتق من captured_at | وقت أخذ GPS من الجهاز. |
+| `location_received_at` | `timestamptz` | نعم | مشتق من received_at | وقت قبول السيرفر للعينة، ولا يتجدد بمجرد فتح الخريطة. |
+| `location_revision` | `text` | نعم | مؤشر مشتق مبهم للعينة والإسناد | منع تكرار/خلط تحديثات الموقع؛ ليس SessionId أو Token أو عموداً مادياً معتمداً. |
+| `is_location_stale` | `boolean` | نعم | مشتق وقت القراءة حسب نافذة الصلاحية | NULL مع عدم وجود عينة؛ true إذا تقادمت؛ لا يحفظ كحقيقة دائمة. |
+| `tracking_state` | `text` | لا | قيم عرض مقترحة؛ ليست حالات Order جديدة | waiting_assignment / not_started / live / stale / unavailable / hidden_after_pickup / finished. |
+| `snapshot_at` | `timestamptz` | لا | وقت تجميع استجابة السيرفر | مرجع حساب العمر؛ لا يعني أن الموقع نفسه حديث. |
+
+<details><summary>R2 notes</summary>
+
+- سياسة خصوصية R2 بتفويض صاحب المشروع: التاجر يرى طلب فرعه فقط، والاسم الأول للكابتن المسؤول، وحالة الطلب.
+- الموقع الدقيق متاح فقط أثناء رحلة الاستلام: إسناد فعلي جارٍ وطلب accepted/heading_to_pickup، بما فيها فترة الوصول قبل تم الاستلام. لا موقع لمجرد الالتزام المؤجل.
+- عند تم الاستلام picked_up يوقف اشتراك موقع التاجر وتصبح جميع حقول الموقع والدقة والأوقات والمؤشر والتقادم NULL. تستمر حالات بدء التوصيل والتسليم دون GPS العميل/الكابتن للتاجر.
+- عند الإلغاء أو التسليم أو إعادة الإسناد أو تعطيل الحساب/سحب التفويض يوقف البث القديم فوراً، ويتحقق السيرفر من صلاحية الإرسال؛ اسم Group ليس إذناً.
+- هاتف الكابتن ومعرف جلسة Auth ومحفظته وتحركاته الأخرى غير موجودة في Merchant response. التواصل عند الحاجة عبر الإدارة في النسخة الأولى؛ لا نضيف خدمة أرقام وسيطة مدفوعة.
+- إعادة الاتصال تعيد فحص التفويض وSnapshot حديثاً؛ أي رسالة لإسناد قديم تهمل. لا يعاد عرض موقع سبق حجبه من cache قديم.
+- المصدر: merchants.user_id -> orders -> الإسناد الجاري -> captain_latest_locations. الموقع يقبل مرة واحدة ويعاد استخدامه؛ لا حفظ لكل تاجر ولا polling كل ثانية.
+- الإتاحة/التتبع للأدمن موضوع تفويض مستقل؛ هذا المنع يخص التاجر ولا يوقف GPS اللازم للرحلة. لا أرشيف مسارات كامل في الإصدار الأول.
+
+</details>
+

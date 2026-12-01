@@ -266,7 +266,7 @@ global event bus; the unauthenticated debug preview never triggers recovery.
 **New-offer sheet (Task 36, retained).** `NewOfferSheetHost` pushes a
 `ModalBottomSheetRoute` on the root navigator above any tab or protected
 page, never outside the authenticated shell. A server-confirmed decline from
-Home or the sheet refreshes `DeclinedOffersCubit` (Task 38), so My Orders
+Home or the sheet refreshed `DeclinedOffersCubit` (Task 38; the decline command was removed 2026-12-02, D-A91 — the list is now read-only history), so My Orders
 updates without tab switching. Dismissing the sheet is not a decline.
 
 **Removed (D-A72):** the Notifications branch, `NotificationsCubit`, the
@@ -322,7 +322,7 @@ without sign-out clears the wallet before any read (R02).
 **Implemented workflow (D-A81, 2026-11-22).** The existing protected
 `/current-order` page renders the server-reported stage: pickup leg
 (`accepted`/`heading_to_pickup`) → map, «فتح في خرائط Google», «تم الاستلام»
-(PIN form); `picked_up` → delivery view without a map and «بدء التوصيل»;
+(superseded 2026-12-02: no PIN — «وصلت للمتجر» then «تم الاستلام», D-A89/D-A90); `picked_up` → delivery view without a map and «بدء التوصيل»;
 `on_the_way` → «تم تسليم الطلب» (after a confirmation popup); unknown
 status → explanation only. No route per stage and no new tab. On the
 transition to `CurrentOrderDelivered` the page shows one success toast and
@@ -352,7 +352,7 @@ specification work.
   when tapping **Available**, not at app startup. Tracking can continue in
   background as allowed; a separate Current Order GPS lookup is not a
   substitute for the approved 30-second reporting/90-second expiry policy.
-- Merchant pickup uses a unique one-use four-digit order PIN validated by
+- **Superseded 2026-12-02 (D-A89):** no pickup PIN; «وصلت للمتجر» precedes pickup. Historical: Merchant pickup uses a unique one-use four-digit order PIN validated by
   Backend, maximum three errors then Admin. The captain must separately tap
   **Start Delivery** after `picked_up` to move to `on_the_way`.
 

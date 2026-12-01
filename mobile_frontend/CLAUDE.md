@@ -48,6 +48,11 @@ listed for your task before implementing anything.**
 6. **Never claim** something works, or a test passed, unless you ran it.
 7. **Pending decisions:** don't make decisions marked Pending in
    `docs/decisions/ARCHITECTURAL_DECISIONS.md`. Ask instead.
+8. **Project-wide docs (D-A99):** the repository root `../docs/` documents
+   the database, backend and web; this `docs/` folder stays the Flutter
+   reference and the single approvals register. Record every change in the
+   owning document, `docs/project/PROJECT_STATUS.md` and
+   `../docs/changes/CHANGELOG.md` in the same task.
 
 ## 3. Tech stack
 
@@ -139,16 +144,19 @@ state vs lifecycle/presentation effects, with Home as the example).
   return (coalesced, session-guarded; failure ≠ "no order"). It never
   creates an order; the destination is the restaurant, never the customer.
   The server decides what is active; never fake an order, coordinate or map.
-- **Current Order stages (D-A81):** one page renders the server-reported
-  stage — pickup (map, Google Maps, «تم الاستلام» → PIN form), `picked_up`
-  (no map, «بدء التوصيل»), `on_the_way` («تم تسليم الطلب»). The customer
-  phone is optional and never blocks a stage. The app never checks a PIN or
-  advances a stage itself; confirmed completion re-reads history/wallet and
+- **Current Order stages (D-A81, D-A89, D-A90 — 2026-12-02):** one page
+  renders the server-reported stage — pickup leg (map, Google Maps,
+  «وصلت للمتجر» until the server records the arrival, then «تم الاستلام»;
+  **no PIN**), `picked_up` (no map, «بدء التوصيل»), `on_the_way`
+  («تم تسليم الطلب»). The captain has **no cancel/reject action** anywhere
+  (D-A91). The customer phone is optional and never blocks a stage. The app
+  never advances a stage or records an arrival itself; confirmed completion re-reads history/wallet and
   opens «طلباتي» once. Details: `docs/architecture/STATE_MANAGEMENT.md`.
 - **Home and order details (D-A82, D-A83):** Home shows the
   `AppImages.homeLogo` emblem and the first name only — no wallet shortcut
-  and no Home wallet read; Home offer cards have one Accept (the new-offer
-  sheet keeps Decline). The delivery leg and each completed order's
+  and no Home wallet read; Home offer cards and the new-offer sheet have one
+  Accept and **no Decline** (D-A91 supersedes the sheet exception; the
+  domain decline command was removed; declined history is read-only). The delivery leg and each completed order's
   read-only page (`/order-history/completed/:orderId`) use the shared
   `OrderDeliveryDetails`: optional customer name/phone/notes, required
   area and full fee (unknown = unavailable, never invented).
@@ -219,9 +227,10 @@ Details: `docs/ui/DESIGN_SYSTEM.md` and
   values faithfully and never clamps. Recharges are credited only after
   Admin confirmation; the captain UI has no recharge action and lists only
   commission debits, plus lifetime delivered-count and earnings cards
-  (earnings formula pending, D-P36).
+  (earnings = server's net Σ(fee − locked commission), D-A84; null shows
+  "unavailable").
 - **Profile and deletion (D-A77, D-A78):** «حسابي» tab with name, phone,
-  rating, Settings / Terms / About; account deletion only after explicit
+  rating (the Admin-set current rating out of 5, D-A86), Settings / Terms / About; account deletion only after explicit
   confirmation through a repository port; never fake a deletion.
 - **Server authority:** the server is the final authority for eligibility,
   acceptance, wallet and concurrency. Client checks are convenience only.

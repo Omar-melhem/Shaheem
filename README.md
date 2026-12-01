@@ -1,5 +1,7 @@
 # SHAHM (شهم) — Interactive Prototype
 
+> **Project documentation:** [`docs/README.md`](docs/README.md) — project status, decisions index and implementation alignment (owner decisions of 2026-12-02), database design, backend status and contracts, and web/mobile docs. The Captain app's canonical docs and the single approvals register live in [`mobile_frontend/docs/`](mobile_frontend/docs/README.md). The tables below describe the web prototype; where they conflict with `docs/`, `docs/` is current.
+
 Client-facing prototype of the SHAHM B2B delivery operations platform, built from
 **SHAHM-SRS-001 v1.0** (§19 Prototype Requirements). Arabic-first, RTL, using the
 official SHAHM logo and brand palette.
@@ -31,7 +33,7 @@ npm run build      # type-check (src + tests) + production build
 | Admin Web | `/admin/*` | Dashboard (Overview: 8 KPI cards, latest orders with View details / Cancel, then alerts), Dispatch Center (60 s × 3 public rounds → Admin queue, private assignment), Captain-only Live Map with Captain details, Orders, Merchants, Captains, Delivery Zones (Governorate → Area polygons + origin → destination routes), Merchant Pricing (merchant cards → that merchant's zone prices), Wallet recharge + ledger, Support contacts, **Settings** (`/admin/settings`) |
 | Merchant Portal | `/merchant` | Single screen: Request Captain (searchable destination list + map pin → detected zone → fixed, read-only fee; required order value; optional customer name and phone), active orders, history |
 | Merchant Settings | `/merchant/settings` | Read-only profile, business category, pickup location, zone prices, account, SHAHM support |
-| Captain App (simulated phone) | `/captain` | Availability, eligible offers with countdown, accept/reject, staged delivery, simulated trip GPS, history, wallet, support |
+| Captain App (simulated phone) | `/captain` | Availability, eligible offers with countdown, accept (no reject), scheduled commitments with «بدء الذهاب للاستلام», staged delivery with «وصلت للمتجر», simulated trip GPS, history, wallet, support |
 
 Demo credentials: `admin / admin1234`, `merchant1…merchant6 / demo1234`, `captain1…captain8 / demo1234`.
 Each browser tab keeps its own sign-in (sessionStorage), so Admin, Merchant and Captain can be open side by side.
@@ -78,17 +80,17 @@ Each is labelled in the UI with its SRS decision ID and none is an approved rule
 |---|---|
 | O-001 pre-trip Captain location | Seeded/presenter-set "demo" positions, never shown as live |
 | O-004 distance method | Straight-line (haversine) to the Merchant pickup |
-| O-005 offer policy (who receives each round) | Configurable: group of 3 nearest (default) or sequential. Round length (60 s) and the 3-round cap are owner-confirmed (Feature Updates v1.2) |
+| Dispatch (D-A93, 2026-12-02) | Starts at 3 km, never beyond 10 km, bounded batches, then the Admin queue. Batch size (3), three batches and 60 s are simulation values (open, D-P46) |
 | O-006 private offer timeout | Configurable, default 60 s |
 | FU §14.5–14.7 routes & area catalogue | Routes are records only (no pricing effect); governorates = Jordan's 12 |
 | O-009 concurrent deliveries | One active delivery per Captain |
 | Customer location | Place search (OpenStreetMap/Photon, O-018 provider open) or map tap; exact pin saved on the order; zone detected from the pin |
-| O-020 wallet threshold | Configurable demo threshold (2 JOD) |
-| Captain commission (CR v1.3 §6) | JOD 0.200 per delivered order is approved but **not implemented**: it needs a transactional backend. See `docs/wallet-commission-backend-contract.md` |
-| O-029 cancellation | Admin may cancel before acceptance only, no financial effect |
+| Wallet eligibility | No wallet condition and no demo threshold (D-A85, 2026-12-02); negative floor open (D-P41) |
+| Captain commission (D-A84) | 20% (Admin-editable) of the delivery fee, snapshotted per order, **no hold**, debited once at delivery in the browser demo ledger; recharge refused when the resulting balance would exceed 5.000 JOD. Production needs the server ([`docs/database/BUSINESS_TRANSACTIONS.md`](docs/database/BUSINESS_TRANSACTIONS.md)) |
+| Cancellation (D-A91) | Merchant before the Captain's first arrival; Admin at any stage except delivered; never the Captain; no financial effect |
 | O-032 broadcast disabled | Outstanding public offers withdrawn, orders return to queue |
-| O-033 rating | Internal 5-star + notes, Admin-only |
-| O-034 delivery stages | All four stages mandatory, in order |
+| Rating (D-A86) | Admin's current rating /5, shown to the Captain, audited; notes internal |
+| Delivery stages (D-A90) | Heading to pickup → «وصلت للمتجر» → «تم الاستلام» (no PIN) → «بدء التوصيل» → «تم التسليم»; the Captain has no reject/cancel |
 | OPEN-FE-07 business categories | Proposed list (restaurant, café, retail, grocery, pharmacy, bakery, other); classification only; legacy records show «غير مصنّف» |
 | OPEN-FE-03 / 05 / 06 | No password reset; Merchant settings are read-only; only Admin sets a Merchant's category |
 

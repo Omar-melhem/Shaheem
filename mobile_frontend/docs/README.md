@@ -1,6 +1,8 @@
 # SHAHM Flutter — Documentation Index
 
-**Latest focused owner revision: 2026-11-24 (D-A82/D-A83).** Read
+**Latest owner revision: 2026-12-02 (D-A84–D-A99, decisions §1.6)** — project-wide alignment: no PIN, arrival step, no captain decline/cancel, scheduled start button, 3/10 km dispatch, net earnings, Admin rating. Repository-level docs (database, backend, web, changelog): [`../../docs/README.md`](../../docs/README.md). Implementation matrix: [`../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md`](../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md).
+
+**Earlier focused owner revision: 2026-11-24 (D-A82/D-A83).** Read
 `decisions/ARCHITECTURAL_DECISIONS.md` §1.5, the updated Product Overview,
 Design System and `project/PROJECT_STATUS.md` §0.3 before implementing Home
 or customer/order history details. Docs record the approved target; Flutter
@@ -68,6 +70,7 @@ These belong to the React web prototype and are **not** Flutter documents.
 They are useful as product references:
 
 - `../../web_frontend/docs/SHAHM-PROJECT.md`: full prototype overview (Arabic).
+- `../../docs/` (repository root): database design, backend status/contracts, web portal docs, changelog (D-A99).
 - `../../web_frontend/docs/wallet-commission-backend-contract.md`: historical external proposed wallet contract that still describes commission holds (superseded by D-A74). The file exists in the repository, but it was **not included in the 2026-11-14 reconciliation bundle and has not been reviewed or certified** line by line. Its contents are not automatically approved; new implementation must follow the currently approved wallet rules in this package.
 - `../../web_frontend/CLAUDE.md`: web prototype rules, including approved product rules (CR v1.3 and v1.4).
 

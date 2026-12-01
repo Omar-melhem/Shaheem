@@ -1,0 +1,63 @@
+# Schema overview (proposed)
+
+**32 storage tables + 6 read models** — the R2 starting point, unchanged in count by the 2026-12-02 alignment (three columns were added, no table). The number is not a target: add a table only for a proven need.
+
+Schemas group responsibilities: `auth` (Identity, sessions, push channels), `accounts` (profiles, merchants, captains, pickup points), `reference` (governorates, areas, categories), `pricing` (coverage, prices), `tracking` (availability, latest location), `finance` (commission setting, wallets, recharges, ledger), `orders` (orders, assignments, events, scheduled commitments), `dispatch` (settings, attempts, batches, offers), `system` (idempotency, outbox, audit), `readmodels` (derived reads only — not tables, not materialized views by default).
+
+## Storage tables
+
+| # | Table | Purpose | Columns |
+|---|---|---|---|
+| 1 | `auth.users` | حسابات الدخول المشتركة بين الأدوار | 13 |
+| 2 | `auth.roles` | أدوار التطبيق | 4 |
+| 3 | `auth.user_roles` | ربط الحسابات بالأدوار | 2 |
+| 4 | `auth.user_sessions` | جلسات الدخول | 7 |
+| 5 | `auth.refresh_tokens` | توكنات التجديد | 8 |
+| 6 | `accounts.user_profiles` | الاسم الشخصي للحساب | 3 |
+| 7 | `reference.governorates` | المحافظات التي يدخلها الأدمن يدوياً | 4 |
+| 8 | `reference.areas` | المناطق وتقسيماتها التفصيلية داخل المحافظة | 8 |
+| 9 | `reference.merchant_categories` | تصنيفات المتاجر | 4 |
+| 10 | `pricing.merchant_area_prices` | أجرة توصيل مستقلة لكل تاجر ومنطقة | 6 |
+| 11 | `pricing.merchant_area_coverage` | مناطق التسليم التي يغطيها التاجر | 4 |
+| 12 | `accounts.merchants` | البيانات الأساسية للمتجر | 9 |
+| 13 | `accounts.merchant_pickup_locations` | موقع استلام الطلبات من المتجر | 8 |
+| 14 | `accounts.captains` | بيانات الكابتن | 9 |
+| 15 | `tracking.captain_availability` | إتاحة الكابتن للعمل | 4 |
+| 16 | `tracking.captain_latest_locations` | آخر موقع صالح معروف للكابتن | 7 |
+| 17 | `auth.push_registrations` | تسجيل قناة تنبيهات تطبيق الكابتن | 7 |
+| 18 | `finance.commission_settings` | إعداد العمولة العام | 4 |
+| 19 | `orders.orders` | السجل الأصلي للطلب | 24 |
+| 20 | `orders.order_assignments` | تاريخ مسؤولية الكابتن عن الطلب | 8 |
+| 21 | `orders.order_events` | سجل مراحل وأحداث الطلب | 10 |
+| 22 | `orders.scheduled_commitments` | الالتزامات المستقبلية المؤكدة | 9 |
+| 23 | `dispatch.settings` | التحكم العام بالتوزيع | 9 |
+| 24 | `dispatch.attempts` | محاولة توزيع تلقائي لطلب | 8 |
+| 25 | `dispatch.batches` | الدفعات والنطاقات الفعلية | 7 |
+| 26 | `dispatch.order_offers` | العرض الموجه لكابتن مؤهل | 10 |
+| 27 | `finance.wallets` | محفظة الكابتن | 5 |
+| 28 | `finance.wallet_recharges` | شحن خارجي تحقّق منه الأدمن | 7 |
+| 29 | `finance.wallet_entries` | سجل الحركات المالية غير القابل لإعادة الكتابة | 10 |
+| 30 | `system.idempotency_records` | منع تكرار الأوامر عند إعادة المحاولة | 11 |
+| 31 | `system.outbox_messages` | إرسال أحداث الأعمال بعد حفظ العملية | 10 |
+| 32 | `system.audit_events` | تدقيق إجراءات الإدارة والأمان | 11 |
+
+## Read models (derived)
+
+| Read model | Source |
+|---|---|
+| `readmodels.captain_rating_summary` | `accounts.captains.admin_rating`, `rated_at` |
+| `readmodels.captain_delivery_statistics` | delivered `orders.orders` × completing `order_assignments` |
+| `readmodels.captain_completed_deliveries` | same, with order snapshots |
+| `readmodels.merchant_account_status` | `accounts.merchants` × `auth.users` |
+| `readmodels.merchant_order_history` | `orders.orders` × current assignment × `user_profiles` (first name) |
+| `readmodels.merchant_current_order_tracking` | order × current assignment × `tracking.captain_latest_locations`, filtered by D-A96 |
+
+Details: [`READ_MODELS.md`](READ_MODELS.md).
+
+## What is deliberately absent
+
+No PIN/OTP columns; no hold/reserved/available-after-hold wallet fields; no Payments/Collections/MerchantWallet; no notifications feed table; no per-trip ratings table; no `merchant_users` or parent merchant; no `cities` layer and no service-boundary polygons in V1; no GPS track archive; no table per imported file or per admin button (audits go to `system.audit_events.changes`).
+
+## Order status set
+
+`pending_dispatch`, `awaiting_captain`, `offered_privately`, `accepted`, `heading_to_pickup`, `picked_up`, `on_the_way`, `delivered`, `cancelled`, `dispatch_expired`. Arrival at the shop is the field `orders.pickup_arrived_at` plus an `order_events` row (`pickup_arrived`), not a status. A confirmed scheduled commitment does not change the status until the Captain starts it (`heading_to_pickup`).

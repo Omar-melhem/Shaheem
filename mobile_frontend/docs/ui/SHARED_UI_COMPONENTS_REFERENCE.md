@@ -1,5 +1,7 @@
 # SHAHM Flutter — Shared UI Components Reference
 
+**2026-12-02 (D-A89–D-A91):** no PIN form anywhere; the Current Order pickup leg shows «وصلت للمتجر» then «تم الاستلام»; the new-offer sheet has no Decline and `PendingOffersCubit` has no decline command. Mentions of PIN fields or sheet Decline below are historical.
+
 **2026-11-24 revision (D-A82/D-A83), implemented 2026-11-24** — `HomeAppBar({required double availableHeight})` (no balance; `logoKey`, `logoHeight` 44); `AppOrderOfferCard({required offer, required onAccept, busyAction, notice})` (no `onDecline`; `AppOfferCardAction.decline` only disables Accept while the sheet's decline runs); new shared `OrderDeliveryDetails({required deliveryAreaName, required deliveryFeeFils, customerName, customerPhone, deliveryNotes})` with two consumers (`ActiveOrderDeliveryView`, `CompletedOrderDetailsScreen`); `CompletedDeliveryTile({required delivery, required onOpen})`; **deleted:** `WalletBalanceChip`, `CustomerContactCard`. Original target text:
 remove Home wallet inputs/chip; add `AppImages.homeLogo` and a first-name
 greeting; make Home's shared offer card accept-only, migrating all card

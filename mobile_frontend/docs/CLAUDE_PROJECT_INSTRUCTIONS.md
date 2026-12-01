@@ -53,7 +53,7 @@ FLUTTER ENGINEERING
   No Notifications feed/tab/unread count (D-A72; operational order push
   stays). Home AppBar (D-A82) holds the first-name greeting, availability
   switch and `AppImages.homeLogo`; no wallet shortcut or Profile button.
-  Home cards have one full-width Accept; separate offer-sheet Decline stays. Current Order is a protected standalone page opened on
+  Home cards and the offer sheet have one Accept and no Decline (D-A91, 2026-12-02). Current Order is a protected standalone page opened on
   confirmed acceptance and recovered on startup/foreground return (D-A73).
   Profile tab: name, phone, rating, Settings (account deletion), Terms,
   About (D-A77, D-A78). Device label شهم, web title SHAHM | شهم.
@@ -78,7 +78,8 @@ AUTH/API AND REALTIME
 - OpenAPI is authoritative: generate/test typed Dart+TypeScript clients,
   map DTOs within data layer, centralized request validation and RFC 9457
   Problem Details with stable SHAHM error codes. Use POST business commands
-  (accept, confirm pickup PIN, start delivery, complete, cancel, reassign)
+  (accept, arrive at pickup, confirm pickup — no PIN, start delivery,
+  complete, Merchant/Admin cancel, reassign)
   for sensitive transitions. Standard GET/PATCH for resource reads/fields.
 - REST/PostgreSQL are authoritative. ASP.NET SignalR for foreground events,
   FCM/APNs for operational order alerts (no in-app notification feed or
@@ -95,8 +96,8 @@ DELIVERY / DISPATCH
   NAME, PHONE and DELIVERY NOTES (D-A83); no customer account, GPS point,
   precise street address, map destination, goods value or customer app.
   Render supplied details in the no-map delivery leg and each own completed
-  order detail page; keep historical snapshots and optional-row omission. Merchant pickup coordinates are Admin-set within an enabled
-  database geofence; (0,0) is invalid, and invalid pickup blocks NEW orders,
+  order detail page; keep historical snapshots and optional-row omission. Merchant pickup coordinates are Admin-set valid coordinates with
+  no geofence/polygon requirement (D-A94, 2026-12-02); (0,0) is invalid, and invalid pickup blocks NEW orders,
   not display of existing active orders.
 - Admin's global Broadcast switch is the MAIN manual-dispatch control.
   ON distributes new instant requests publicly. OFF atomically withdraws ALL
@@ -104,18 +105,23 @@ DELIVERY / DISPATCH
   work to Admin, without affecting accepted orders; re-enable ON does NOT
   automatically rebroadcast manual-queued work. Admin private offer one
   captain/2-minute expiry, no automatic cascade.
-- Public rounds: 3 closest eligible captains within 5km/60s, then 3 NEW
-  within 10km/60s, then ALL remaining eligible within city/60s. Earlier
-  offers persist unless declined/withdrawn; first atomic accept wins.
+- Public dispatch (D-A93, 2026-12-02): start at 3 km, never beyond 10 km,
+  small batches, then Admin queue; never every captain in the city. Batch
+  size/count, intermediate radii and windows are open (D-P46). First atomic
+  accept wins; an old push grants nothing.
 - Scheduled orders coordinated by Admin via WhatsApp group and directly
-  confirmed for volunteered captain; no second app accept. Multiple future
+  confirmed for volunteered captain; no second app accept; the captain
+  starts with «بدء الذهاب للاستلام» (server checks no active trip, creates
+  the assignment, `heading_to_pickup`; D-A92). Never auto-started. Multiple future
   commitments are separate from one active delivery. Conflict warning to
   Admin one hour before pickup; stop new instant offers about 30 min before.
   The exact automated WhatsApp response deadline is NOT specified in MVP.
-- Unique 4-digit PIN per order known to merchant, spoken to captain after
-  physical handover, 3 wrong attempts then Admin, one-use, invalid on cancel;
-  regenerate before-pickup reassignment. Stage sequence accepted →
-  heading_to_pickup → picked_up → on_the_way → delivered. A separate
+- **No pickup PIN** (D-A89, 2026-12-02, superseding D-A67's PIN). The
+  captain presses «وصلت للمتجر» (server records the first arrival time,
+  idempotent, D-A90) before «تم الاستلام». The Merchant may cancel only
+  before that first arrival; Admin may cancel across stages; the captain
+  never cancels or rejects (D-A91). Stage sequence accepted →
+  heading_to_pickup (+ arrival field) → picked_up → on_the_way → delivered. A separate
   Start Delivery button is retained after confirmed pickup. Phone is
   optional and a call is never a prerequisite (D-A81/D-A83).
 - After pickup, only Admin may cancel/reassign; keep same order and audit
@@ -137,7 +143,7 @@ WALLET/GPS/MAPS/PUSH
   application point is open (D-P41). Append-only ledger; external CliQ/bank/
   e-wallet transfer must be confirmed manually by Admin before credit. The
   captain Wallet UI has no recharge action and shows balance, lifetime
-  delivered-count and earnings cards (earnings formula open, D-P36) and
+  delivered-count and earnings cards (net earnings = Σ(fee − locked commission), D-A84) and
   commission-debit history only (D-A76).
 - GPS packages location + permission_handler behind LocationRepository.
   Require precise/background GPS + push permissions to become Available;
