@@ -24,6 +24,8 @@ export interface ReviewDetails {
   /** Place name or pin label; null for an area-only order. */
   exactLocation: string | null;
   customerPhone?: string;
+  customerName?: string;
+  deliveryNotes?: string;
 }
 
 /** Confirmation step before a Captain request; the fee shown here is locked on confirm. */
@@ -96,6 +98,8 @@ export function OrderReviewDialog({
             <DetailRow label="الموقع الدقيق">
               {details.exactLocation ?? <span className="text-amber-800">{NO_EXACT_LOCATION}</span>}
             </DetailRow>
+            {details.customerName && <DetailRow label="اسم العميل">{details.customerName}</DetailRow>}
+            {details.deliveryNotes && <DetailRow label="ملاحظات التوصيل">{details.deliveryNotes}</DetailRow>}
             <DetailRow label="هاتف العميل">{details.customerPhone ? <span dir="ltr">{details.customerPhone}</span> : <span className="text-ink-muted">غير مضاف</span>}</DetailRow>
             <DetailRow label="مجموع الطلب">{review.orderTotal !== undefined ? formatMoney(review.orderTotal) : <span className="text-ink-muted">غير مضاف</span>}</DetailRow>
           </dl>

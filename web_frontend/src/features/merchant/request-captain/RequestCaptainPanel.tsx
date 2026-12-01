@@ -3,7 +3,7 @@ import { AlertTriangle, Lock, MapPin, Send } from 'lucide-react';
 import { PINNED_LOCATION_LABEL } from '@/domain/destination';
 import type { Merchant } from '@/domain/types';
 import { formatMoney } from '@/domain/money';
-import { Button, Card, Field, Input, PhoneField, PHONE_HINT } from '@/shared/components/ui';
+import { Button, Card, Field, Input, PhoneField, PHONE_HINT, Textarea } from '@/shared/components/ui';
 import { CustomerLocationSection } from '../location/CustomerLocationSection';
 import { OrderReviewDialog } from './OrderReviewDialog';
 import { RequestTypeSelector } from './RequestTypeSelector';
@@ -12,8 +12,9 @@ import { useRequestCaptainForm } from './useRequestCaptainForm';
 
 /**
  * Merchant "Request Captain" form on one page, in three sections: request type → delivery
- * information → order details (optional «مجموع الطلب», the fee) and the main action. No customer
- * name; the goods total never affects the fee (owner, 2026-11-25). The read-only fee comes from Merchant + area in the application layer and
+ * information (required area; optional customer name, phone and delivery notes — owner 2026-12-02)
+ * → order details (optional «مجموع الطلب», the fee) and the main action. The goods total never
+ * affects the fee (owner, 2026-11-25). The read-only fee comes from Merchant + area in the application layer and
  * is re-checked when the order is created, so a stale price can never be submitted.
  */
 export function RequestCaptainPanel({ merchant }: { merchant: Merchant }) {
@@ -60,6 +61,9 @@ export function RequestCaptainPanel({ merchant }: { merchant: Merchant }) {
         </FormSection>
 
         <FormSection step={2} title="بيانات التوصيل">
+          <Field label="اسم العميل" htmlFor="customer-name" optional>
+            <Input id="customer-name" autoComplete="off" maxLength={80} value={form.customerName} onChange={(e) => set('customerName', e.target.value)} />
+          </Field>
           <Field label="رقم هاتف العميل" optional error={errors.customerPhone} hint={PHONE_HINT}>
             <PhoneField value={form.customerPhone} onChange={(v) => set('customerPhone', v)} onBlur={request.validatePhone} aria-invalid={!!errors.customerPhone} />
           </Field>
@@ -76,6 +80,9 @@ export function RequestCaptainPanel({ merchant }: { merchant: Merchant }) {
             onSelectArea={request.selectArea}
             onPinChange={request.setPin}
           />
+          <Field label="ملاحظات التوصيل" htmlFor="delivery-notes" optional hint="تعليمات للوصول إلى العميل، وليست تعليمات الاستلام من المتجر.">
+            <Textarea id="delivery-notes" maxLength={300} value={form.deliveryNotes} onChange={(e) => set('deliveryNotes', e.target.value)} />
+          </Field>
         </FormSection>
 
         <FormSection step={3} title="تفاصيل الطلب">
@@ -125,6 +132,8 @@ export function RequestCaptainPanel({ merchant }: { merchant: Merchant }) {
           areaName: areaLabel,
           exactLocation: form.location ? form.location.placeName ?? PINNED_LOCATION_LABEL : null,
           customerPhone: form.customerPhone.trim() || undefined,
+          customerName: form.customerName.trim() || undefined,
+          deliveryNotes: form.deliveryNotes.trim() || undefined,
         }}
         submitting={request.submitting}
         error={request.submitError}

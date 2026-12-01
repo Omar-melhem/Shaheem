@@ -15,6 +15,9 @@ interface FormState {
   scheduleDate: string;
   scheduleTime: string;
   customerPhone: string;
+  /** Optional customer name and delivery notes (owner 2026-12-02); blank = not provided. */
+  customerName: string;
+  deliveryNotes: string;
   /** «مجموع الطلب» as typed; blank = not provided. */
   orderTotal: string;
   areaId: ID | null;
@@ -22,7 +25,7 @@ interface FormState {
 }
 type Errors = Partial<Record<keyof FormState | 'schedule', string>>;
 
-const EMPTY_FORM: FormState = { requestType: 'immediate', scheduleDate: '', scheduleTime: '', customerPhone: '', orderTotal: '', areaId: null, location: null };
+const EMPTY_FORM: FormState = { requestType: 'immediate', scheduleDate: '', scheduleTime: '', customerPhone: '', customerName: '', deliveryNotes: '', orderTotal: '', areaId: null, location: null };
 /** Stands in for the network round-trip so the progress state is real to the user (demo, no backend). */
 const SUBMIT_PAUSE_MS = 400;
 
@@ -154,6 +157,8 @@ export function useRequestCaptainForm(merchant: Merchant) {
     submitTimer.current = window.setTimeout(() => {
       const result = createOrder(merchant.id, {
         customerPhone: form.customerPhone.trim() || undefined,
+        customerName: form.customerName.trim() || undefined,
+        deliveryNotes: form.deliveryNotes.trim() || undefined,
         areaId,
         location: location?.position,
         placeName: location?.placeName,

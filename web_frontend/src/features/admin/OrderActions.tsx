@@ -8,7 +8,7 @@ import { isAutoDispatchEligible } from '@/domain/dispatch';
 import { Button } from '@/shared/components/ui';
 import { reportResult } from '@/shared/components/toast';
 import { PrivateAssignDialog } from './PrivateAssignDialog';
-import { CancelOrderDialog } from './CancelOrderDialog';
+import { CancelOrderDialog } from '@/features/orders/CancelOrderDialog';
 
 /** Dispatch actions available to Admin for a single order. */
 export function OrderActions({ order, size = 'sm' }: { order: DeliveryOrder; size?: 'sm' | 'md' }) {

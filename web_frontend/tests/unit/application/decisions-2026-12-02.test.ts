@@ -133,3 +133,27 @@ describe('Captain creation', () => {
     expect(s.state().walletTx.some((t) => t.captainId === id)).toBe(false);
   });
 });
+
+describe('Merchant privacy projection (stand-in for the Merchant DTO)', () => {
+  it('exposes the first name only, and location only on the pickup leg', async () => {
+    const { merchantCaptainView, merchantMayTrackCaptain, firstNameOf } = await import('@/domain/merchantPrivacy');
+    expect(merchantCaptainView({ fullName: '  أحمد   العمري ' })).toEqual({ firstName: 'أحمد' });
+    expect(merchantCaptainView(undefined)).toBeNull();
+    expect(firstNameOf('   ')).toBeNull();
+    expect(merchantMayTrackCaptain({ status: 'heading_to_pickup', captainId: 'c' })).toBe(true);
+    for (const status of ['picked_up', 'on_the_way', 'delivered', 'cancelled', 'pending_dispatch'] as const) {
+      expect(merchantMayTrackCaptain({ status, captainId: 'c' })).toBe(false);
+    }
+  });
+});
+
+describe('saved-data migration', () => {
+  it('drops only the removed demo threshold and keeps every record', async () => {
+    const { migrateAppData } = await import('@/infrastructure/browserState');
+    const saved = { orders: [{ id: 'o1' }], walletTx: [{ id: 't1' }], demo: { walletThreshold: 2000, offerTimeoutSec: 60 }, settings: { commissionBp: 2000 } };
+    const migrated = migrateAppData(saved) as typeof saved;
+    expect(migrated.demo).toEqual({ offerTimeoutSec: 60 });
+    expect(migrated.orders).toBe(saved.orders);
+    expect(migrated.walletTx).toBe(saved.walletTx);
+  });
+});

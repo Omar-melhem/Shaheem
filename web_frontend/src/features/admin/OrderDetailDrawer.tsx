@@ -89,7 +89,10 @@ export function OrderDetailDrawer({ orderId, onClose }: { orderId: string | null
             {isAreaOnly(order.destination) && <span className="block text-xs text-amber-800">{NO_EXACT_LOCATION}</span>}
             {order.destination.note && <span className="block text-xs text-ink-soft">ملاحظة: {order.destination.note}</span>}
           </DetailRow>
-          {order.deliveryInstructions && <DetailRow label="تعليمات التوصيل">{order.deliveryInstructions}</DetailRow>}
+          {order.deliveryInstructions && <DetailRow label="ملاحظات التوصيل">{order.deliveryInstructions}</DetailRow>}
+          {order.customerName && <DetailRow label="اسم العميل">{order.customerName}</DetailRow>}
+          {order.pickupArrivedAt !== undefined && <DetailRow label="وصول الكابتن للمتجر">{formatDateTime(order.pickupArrivedAt)}</DetailRow>}
+          {order.cancelledBy && <DetailRow label="أُلغي بواسطة">{order.cancelledBy === 'merchant' ? 'التاجر' : 'الإدارة'}</DetailRow>}
           <DetailRow label="رسوم التوصيل (مقفلة)">
             {formatMoney(order.deliveryPrice)}
             <span className="block text-xs text-ink-muted">حُفظت {formatDateTime(order.pricingSnapshotAt)}</span>

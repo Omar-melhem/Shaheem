@@ -9,7 +9,7 @@ import { Card, CardHeader, DataTable, EmptyState, IconAction, RowActions } from 
 import { OrderStatusBadge } from '@/shared/components/StatusBadge';
 import { formatDateTime, formatRelative } from '@/shared/lib/format';
 import { OrderDetailDrawer } from '../OrderDetailDrawer';
-import { CancelOrderDialog } from '../CancelOrderDialog';
+import { CancelOrderDialog } from '@/features/orders/CancelOrderDialog';
 
 const LATEST_COUNT = 8;
 const HEADERS = ['رقم الطلب', 'التاجر', 'المنطقة', 'رسوم التوصيل', 'الحالة', 'وقت الإنشاء', 'آخر تحديث'];

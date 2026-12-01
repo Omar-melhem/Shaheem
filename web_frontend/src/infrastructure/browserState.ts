@@ -23,8 +23,13 @@ export function migrateAppData(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value;
   const v = value as Record<string, unknown>;
   const settings = v.settings && typeof v.settings === 'object' ? (v.settings as Record<string, unknown>) : null;
+  // 2026-12-02: the demo wallet-eligibility threshold was removed (owner). It is a presenter setting,
+  // not a financial record, so only that key is dropped; orders, ledger and history are untouched.
+  // No hold was ever stored (it was derived from order snapshots), so nothing financial is rewritten.
+  const demo = v.demo && typeof v.demo === 'object' ? (({ walletThreshold: _dropped, ...rest }) => rest)(v.demo as Record<string, unknown>) : v.demo;
   return {
     ...v,
+    demo,
     adminAudit: v.adminAudit === undefined ? [] : v.adminAudit,
     settings: settings && !isValidCommissionBp(settings.commissionBp as number) ? { ...settings, commissionBp: DEFAULT_COMMISSION_BP } : v.settings,
   };
