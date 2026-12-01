@@ -42,10 +42,14 @@ describe('customer phone is optional (owner decision 2026-11-15)', () => {
     expect(s.state().orders.some((o) => o.customerPhone === '0790000304')).toBe(true);
   });
 
-  it('no order carries a customer name', () => {
+  // Owner 2026-12-02 (D-A83): name and delivery notes are optional; blank is absent, never invented.
+  it('customer name and delivery notes are optional and blank is stored as absent', () => {
     const s = newStore();
-    valueOf(s.state().createOrder('m-sanabel', { areaId: 'a-khalda' }));
-    for (const o of s.state().orders) expect(Object.keys(o)).not.toContain('customerName');
+    const blank = valueOf(s.state().createOrder('m-sanabel', { areaId: 'a-khalda', customerName: '  ', deliveryNotes: '' }));
+    const named = valueOf(s.state().createOrder('m-sanabel', { areaId: 'a-khalda', customerName: ' سارة ', deliveryNotes: 'الطابق الثاني' }));
+    const find = (id: string) => s.state().orders.find((o) => o.id === id)!;
+    expect(find(blank.id)).toMatchObject({ customerName: undefined, deliveryInstructions: undefined, customerPhone: undefined });
+    expect(find(named.id)).toMatchObject({ customerName: 'سارة', deliveryInstructions: 'الطابق الثاني' });
   });
 });
 

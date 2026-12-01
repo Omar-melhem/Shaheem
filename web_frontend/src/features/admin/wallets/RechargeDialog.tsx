@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAppStore } from '@/app/state';
 import type { CaptainView } from '@/shared/hooks/application';
 import { formatMoney, parseJodInput } from '@/domain/money';
-import { MAX_TOPUP_FILS, TOPUP_AMOUNT_ERROR, topUpAmountError } from '@/domain/wallet';
+import { MAX_WALLET_BALANCE_FILS, RECHARGE_AMOUNT_ERROR, rechargeAmountError, rechargeHeadroom } from '@/domain/wallet';
 import { Button, Dialog, Field, Input } from '@/shared/components/ui';
 import { reportResult } from '@/shared/components/toast';
 
@@ -13,10 +13,11 @@ const newOperationId = () => crypto.randomUUID();
  * from the recharge icon on each Captain row. Amount → review with the receipt confirmation → one
  * `rechargeWallet`. The operation id is created when the dialog opens, so a retried or doubled
  * confirmation can never credit twice. No free-text reason field (owner, 2026-11-25).
+ * Limit (owner D-A75 / 2026-12-02): the **resulting balance** may not exceed 5.000 JOD; the help
+ * text, the inline check, the review step and the store use the same `rechargeAmountError`.
  */
 export function RechargeDialog({ view, onClose }: { view: CaptainView | null; onClose: () => void }) {
   const rechargeWallet = useAppStore((s) => s.rechargeWallet);
-  const threshold = useAppStore((s) => s.demo.walletThreshold);
   const [amount, setAmount] = useState('');
   const [step, setStep] = useState<'form' | 'review'>('form');
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +37,7 @@ export function RechargeDialog({ view, onClose }: { view: CaptainView | null; on
   const fils = parseJodInput(amount);
 
   const review = () => {
-    const amountError = fils === null ? TOPUP_AMOUNT_ERROR : topUpAmountError(fils);
+    const amountError = fils === null ? RECHARGE_AMOUNT_ERROR : rechargeAmountError(fils, view.balance);
     if (amountError) return setError(amountError);
     setError(null);
     setStep('review');
@@ -71,7 +72,7 @@ export function RechargeDialog({ view, onClose }: { view: CaptainView | null; on
       }
     >
       {step === 'form' ? (
-        <Field label="المبلغ (د.أ)" required error={error} hint={`الحد الأقصى ${formatMoney(MAX_TOPUP_FILS)} في العملية الواحدة`}>
+        <Field label="المبلغ (د.أ)" required error={error} hint={`الرصيد بعد الشحن لا يتجاوز ${formatMoney(MAX_WALLET_BALANCE_FILS)}. المتبقي المسموح ${formatMoney(rechargeHeadroom(view.balance))}`}>
           <Input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" dir="ltr" placeholder="5.000" aria-invalid={!!error} onKeyDown={(e) => e.key === 'Enter' && review()} />
         </Field>
       ) : (
@@ -80,7 +81,6 @@ export function RechargeDialog({ view, onClose }: { view: CaptainView | null; on
             <p>الكابتن: <b>{view.captain.fullName}</b></p>
             <p>مبلغ الشحن: <b className="text-secondary">{formatMoney(fils!)}</b></p>
             <p>الرصيد بعد الشحن: <b>{formatMoney(view.balance + fils!)}</b></p>
-            {view.balance + fils! >= threshold && view.balance < threshold && <p className="mt-2 text-secondary">سيصبح رصيد الكابتن كافياً للأهلية التجريبية.</p>}
           </div>
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-cream-deep p-3">
             <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#8C2335]" checked={receiptConfirmed} onChange={(e) => setReceiptConfirmed(e.target.checked)} />

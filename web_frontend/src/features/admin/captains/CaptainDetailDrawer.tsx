@@ -27,7 +27,6 @@ export function CaptainDetailDrawer({
   const now = useNow(2000);
   const views = useCaptainViews(now);
   const orders = useAppStore((s) => s.orders);
-  const threshold = useAppStore((s) => s.demo.walletThreshold);
   const [confirming, setConfirming] = useState(false);
 
   const view = views.find((v) => v.captain.id === captainId);
@@ -55,7 +54,7 @@ export function CaptainDetailDrawer({
         <dl className="divide-y divide-cream-dark">
           <DetailRow label="الهاتف"><span dir="ltr">{c.phone}</span></DetailRow>
           <DetailRow label="رصيد المحفظة">{formatMoney(view.balance)}</DetailRow>
-          <DetailRow label="الأهلية">{view.eligibility.eligible ? 'مؤهل لاستقبال العروض' : describeReasons(view.eligibility.reasons, threshold)}</DetailRow>
+          <DetailRow label="الأهلية">{view.eligibility.eligible ? 'مؤهل لاستقبال العروض' : describeReasons(view.eligibility.reasons)}</DetailRow>
           <DetailRow label="آخر موقع">{c.lastLocation ? `${formatRelative(c.lastLocation.recordedAt, now)} (محاكاة)` : '—'}</DetailRow>
           <DetailRow label="تاريخ التسجيل">{formatDate(c.createdAt)}</DetailRow>
           <DetailRow label="بيانات الدخول"><span dir="ltr">{c.username}</span></DetailRow>
@@ -65,7 +64,7 @@ export function CaptainDetailDrawer({
       <CaptainTripHistory captainId={c.id} now={now} />
 
       <Card className="space-y-3 p-4">
-        <h3 className="text-sm font-bold">التقييم الداخلي</h3>
+        <h3 className="text-sm font-bold">تقييم الكابتن</h3>
         <CaptainRatingForm key={c.id} captain={c} />
       </Card>
 

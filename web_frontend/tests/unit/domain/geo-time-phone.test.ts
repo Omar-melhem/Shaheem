@@ -4,8 +4,9 @@ import { ammanDayKey, ammanWallTimeToEpoch, formatAmmanDateTime, formatAmmanTime
 import { isValidOptionalPhone, isValidPhone, normalizePhone } from '@/domain/phone';
 import { destinationPinError, hasAreaBoundary, isAreaOnly, AREA_HAS_NO_BOUNDARY } from '@/domain/destination';
 import { isAutoDispatchEligible, rankByProximity } from '@/domain/dispatch';
-import { CANCELLABLE_STATUSES, CAPTAIN_NEXT_STATUS, isActiveDelivery, isInQueue, isOffering, ORDER_STATUS_LABEL } from '@/domain/orderStatus';
+import { CAPTAIN_NEXT_STATUS, isActiveDelivery, isInQueue, isOffering, ORDER_STATUS_LABEL } from '@/domain/orderStatus';
 import { makeArea, makeCaptain, SQUARE } from '../../fixtures';
+import { adminCancellationError, merchantCancellationError, ADMIN_CANCEL_DELIVERED, MERCHANT_CANCEL_AFTER_ARRIVAL, ORDER_ALREADY_FINAL } from '@/domain/cancellation';
 
 describe('geo', () => {
   it('validates coordinates', () => {
@@ -142,9 +143,20 @@ describe('order status sets', () => {
     for (const label of Object.values(ORDER_STATUS_LABEL)) expect(label).toMatch(/[؀-ۿ]/);
   });
 
-  it('only pre-acceptance states are cancellable', () => {
-    expect(CANCELLABLE_STATUSES).toEqual(['pending_dispatch', 'dispatch_expired', 'awaiting_captain', 'offered_privately']);
-    expect(CANCELLABLE_STATUSES).not.toContain('accepted');
+  // Owner 2026-12-02: Merchant until the Captain's first arrival; Admin at every stage except delivered.
+  it('Merchant may cancel before arrival only; arrival ends the right even before pickup', () => {
+    for (const status of ['pending_dispatch', 'awaiting_captain', 'offered_privately', 'dispatch_expired', 'accepted', 'heading_to_pickup'] as const) {
+      expect(merchantCancellationError({ status })).toBeNull();
+    }
+    expect(merchantCancellationError({ status: 'heading_to_pickup', pickupArrivedAt: 1 })).toBe(MERCHANT_CANCEL_AFTER_ARRIVAL);
+    expect(merchantCancellationError({ status: 'picked_up' })).toBe(MERCHANT_CANCEL_AFTER_ARRIVAL);
+    expect(merchantCancellationError({ status: 'delivered' })).toBe(ORDER_ALREADY_FINAL);
+  });
+
+  it('Admin may cancel at any stage except a delivered order (financial treatment open)', () => {
+    for (const status of ['pending_dispatch', 'accepted', 'heading_to_pickup', 'picked_up', 'on_the_way'] as const) expect(adminCancellationError({ status })).toBeNull();
+    expect(adminCancellationError({ status: 'delivered' })).toBe(ADMIN_CANCEL_DELIVERED);
+    expect(adminCancellationError({ status: 'cancelled' })).toBe(ORDER_ALREADY_FINAL);
   });
 
   it('captain stages advance one step at a time and end at delivered', () => {

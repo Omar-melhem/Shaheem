@@ -3,7 +3,6 @@ import { RotateCcw, SatelliteDish, WifiOff, MapPin } from 'lucide-react';
 import { useAppStore } from '@/app/state';
 import { Button, ConfirmDialog, Drawer, Field, Input, OpenDecision, Select, SimTag, Toggle } from '@/shared/components/ui';
 import { reportResult, toast } from '@/shared/components/toast';
-import { formatMoney, parseJodInput, filsToJod } from '@/domain/money';
 import { DISPATCH_ROUND_SEC, MAX_DISPATCH_ROUNDS } from '@/domain/dispatch';
 
 /** Presenter-only controls (SRS §19.8). Never shown as production functionality. */
@@ -11,15 +10,8 @@ export function DemoControlsDrawer({ open, onClose }: { open: boolean; onClose: 
   const s = useAppStore();
   const [captainId, setCaptainId] = useState(s.captains[0]?.id ?? '');
   const [confirmReset, setConfirmReset] = useState(false);
-  const [thresholdInput, setThresholdInput] = useState(String(filsToJod(s.demo.walletThreshold)));
   const captain = s.captains.find((c) => c.id === captainId);
 
-  const saveThreshold = () => {
-    const fils = parseJodInput(thresholdInput);
-    if (fils === null) return toast.error('أدخل مبلغاً صالحاً');
-    s.updateDemoSettings({ walletThreshold: fils });
-    toast.success(`الحد التجريبي للمحفظة: ${formatMoney(fils)}`);
-  };
 
   return (
     <Drawer open={open} onClose={onClose} title="أدوات العرض التجريبي" subtitle={<SimTag>للمقدّم فقط — ليست ميزة إنتاجية</SimTag>}>
@@ -44,21 +36,9 @@ export function DemoControlsDrawer({ open, onClose }: { open: boolean; onClose: 
             <Input type="number" min={15} max={600} value={s.demo.offerTimeoutSec} onChange={(e) => s.updateDemoSettings({ offerTimeoutSec: Math.max(15, Math.min(600, Number(e.target.value) || DISPATCH_ROUND_SEC)) })} />
           </Field>
         </div>
-        <OpenDecision id="O-006">جولات العرض العام تتبع سياسة المالك (5 كم ثم 10 كم). مهلة العرض الخاص قرار مفتوح؛ القيمة هنا لأغراض العرض فقط.</OpenDecision>
+        <OpenDecision id="O-006">جولات العرض العام: البداية 3 كم والحد الأقصى 10 كم ثم طابور الإدارة (معتمد). عدد الدفعات والنطاقات الوسيطة ومهلها قيم محاكاة غير معتمدة. مهلة العرض الخاص قرار مفتوح؛ القيمة هنا لأغراض العرض فقط.</OpenDecision>
       </section>
 
-      <section className="space-y-3 rounded-2xl bg-white p-4 shadow-card">
-        <h3 className="font-bold">المحفظة</h3>
-        <Field label="الحد التجريبي لأهلية المحفظة (د.أ)">
-          <div className="flex gap-2">
-            <Input value={thresholdInput} onChange={(e) => setThresholdInput(e.target.value)} inputMode="decimal" />
-            <Button variant="outline" onClick={saveThreshold}>
-              حفظ
-            </Button>
-          </div>
-        </Field>
-        <OpenDecision id="O-020">المبلغ الذي يجب أن يغطيه رصيد الكابتن غير محدد. لا يتم أي خصم من المحفظة في هذا النموذج.</OpenDecision>
-      </section>
 
       <section className="space-y-3 rounded-2xl bg-white p-4 shadow-card">
         <h3 className="font-bold">الكابتن والموقع</h3>
@@ -144,7 +124,6 @@ export function DemoControlsDrawer({ open, onClose }: { open: boolean; onClose: 
         onClose={() => setConfirmReset(false)}
         onConfirm={() => {
           s.resetDemo();
-          setThresholdInput('2');
           toast.success('تم مسح كل البيانات');
         }}
         title="مسح كل البيانات؟"

@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { useAppStore } from '@/app/state';
 import { ORDER_TOTAL_ERROR } from '@/domain/orderTotal';
-import { TOPUP_LIMIT_ERROR } from '@/domain/wallet';
+import { RECHARGE_LIMIT_ERROR, rechargeHeadroom } from '@/domain/wallet';
+import { captainBalance } from '@/application/store';
 
 // Leaflet needs a real layout engine: render map children plainly and markers as labelled items.
 vi.mock('@/shared/components/map/BaseMap', () => ({
@@ -75,18 +76,20 @@ describe('6 · «مسار توصيل جديد» is gone from مناطق التو
   });
 });
 
-describe('7 · top-up dialog: no «المرجع / السبب», 5 JOD cap, receipt confirmation', () => {
+describe('7 · top-up dialog: no «المرجع / السبب», resulting-balance cap 5 JOD, receipt confirmation', () => {
   it('records exactly one credit', async () => {
     inRouter(<WalletsPage />);
-    await userEvent.click(screen.getByRole('button', { name: 'شحن محفظة أحمد العمري' }));
+    await userEvent.click(screen.getByRole('button', { name: 'شحن محفظة عمر الزعبي' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByText(/المرجع|السبب/)).not.toBeInTheDocument();
     const amount = within(dialog).getByPlaceholderText('5.000');
-    await userEvent.type(amount, '6');
+    // The cap is on the resulting balance (owner 2026-12-02): headroom + 1 fils is refused, headroom fits.
+    const headroom = rechargeHeadroom(captainBalance(S(), 'c-omar'));
+    await userEvent.type(amount, ((headroom + 1) / 1000).toFixed(3));
     await userEvent.click(within(dialog).getByRole('button', { name: 'مراجعة' }));
-    expect(within(dialog).getByText(TOPUP_LIMIT_ERROR)).toBeInTheDocument();
+    expect(within(dialog).getByText(RECHARGE_LIMIT_ERROR)).toBeInTheDocument();
     await userEvent.clear(amount);
-    await userEvent.type(amount, '5');
+    await userEvent.type(amount, (headroom / 1000).toFixed(3));
     await userEvent.click(within(dialog).getByRole('button', { name: 'مراجعة' }));
     const confirm = within(dialog).getByRole('button', { name: 'تأكيد الشحن' });
     expect(confirm).toBeDisabled();
@@ -94,8 +97,15 @@ describe('7 · top-up dialog: no «المرجع / السبب», 5 JOD cap, recei
     const before = S().walletTx.length;
     await userEvent.click(confirm);
     expect(S().walletTx.length).toBe(before + 1);
-    expect(S().walletTx[0]).toMatchObject({ captainId: 'c-ahmad', amount: 5_000, type: 'recharge' });
+    expect(S().walletTx[0]).toMatchObject({ captainId: 'c-omar', amount: headroom, type: 'recharge' });
+    expect(captainBalance(S(), 'c-omar')).toBe(5_000);
     expect(S().walletTx[0].reason).toBeUndefined();
+  });
+
+  it('an existing balance above the cap is shown, never clamped, and any further top-up is refused', () => {
+    // c-ahmad's seeded history is 10 JOD — over the ceiling; it stays as recorded.
+    expect(captainBalance(S(), 'c-ahmad')).toBeGreaterThan(5_000);
+    expect(S().rechargeWallet('c-ahmad', 1, 'op-over')).toMatchObject({ ok: false, error: RECHARGE_LIMIT_ERROR });
   });
 });
 
@@ -152,7 +162,7 @@ describe('1 · the Captain wallet shows the commission debit as a deduction', ()
     const { id } = (S().createOrder('m-sanabel', { areaId: 'a-khalda' }) as { ok: true; value: { id: string } }).value;
     const offer = S().offers.find((o) => o.orderId === id && o.status === 'pending')!;
     S().acceptOffer(offer.id, offer.captainId);
-    for (let i = 0; i < 4; i++) S().advanceDelivery(id, offer.captainId);
+    for (let i = 0; i < 4; i++) { S().arriveAtPickup(id, offer.captainId); S().advanceDelivery(id, offer.captainId); }
     const captain = S().captains.find((c) => c.id === offer.captainId)!;
     const order = S().orders.find((o) => o.id === id)!;
     render(<WalletTab view={{ captain, balance: 0, eligibility: { eligible: true, reasons: [] }, freshness: 'none', opStatus: 'available', presence: 'hidden' }} />);

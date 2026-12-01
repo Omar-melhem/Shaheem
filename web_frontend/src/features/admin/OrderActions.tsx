@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Ban, Megaphone, UserCheck } from 'lucide-react';
 import { useAppStore } from '@/app/state';
 import type { DeliveryOrder } from '@/domain/types';
-import { CANCELLABLE_STATUSES, isInQueue } from '@/domain/orderStatus';
+import { isInQueue } from '@/domain/orderStatus';
+import { canAdminCancel } from '@/domain/cancellation';
 import { isAutoDispatchEligible } from '@/domain/dispatch';
 import { Button } from '@/shared/components/ui';
 import { reportResult } from '@/shared/components/toast';
@@ -17,7 +18,7 @@ export function OrderActions({ order, size = 'sm' }: { order: DeliveryOrder; siz
   const [cancelling, setCancelling] = useState(false);
 
   const inQueue = isInQueue(order.status);
-  const canCancel = CANCELLABLE_STATUSES.includes(order.status);
+  const canCancel = canAdminCancel(order);
   if (!inQueue && !canCancel) return null;
 
   return (
@@ -35,7 +36,7 @@ export function OrderActions({ order, size = 'sm' }: { order: DeliveryOrder; siz
             نشر للعموم
           </Button>}
           <Button size={size} icon={<UserCheck className="h-4 w-4" />} onClick={() => setAssigning(true)}>
-            إسناد خاص
+            {isAutoDispatchEligible(order) ? 'إسناد خاص' : 'تأكيد التزام كابتن'}
           </Button>
         </>
       )}

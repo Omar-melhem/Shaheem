@@ -6,7 +6,7 @@ import { commissionRevenue } from '@/application/dashboard';
 import { settleDeliveredCommission } from '@/application/walletLedger';
 import { commissionFils, COMMISSION_RATE_ERROR } from '@/domain/commission';
 import { OUT_OF_RANGE_REASON, MAX_DISPATCH_ROUNDS } from '@/domain/dispatch';
-import { heldCommission } from '@/domain/wallet';
+import { captainBalance } from '@/application/store';
 import { locationFreshness } from '@/domain/location';
 import { ORDER_TOTAL_ERROR } from '@/domain/orderTotal';
 import type { Captain, WalletTransaction } from '@/domain/types';
@@ -90,7 +90,7 @@ describe('2 · public rounds from the Merchant pickup', () => {
   });
 });
 
-describe('1 · commission: hold on acceptance, one debit on delivery, revenue from debits only', () => {
+describe('1 · commission: no hold, one debit on delivery, revenue from debits only', () => {
   function delivered(rateChangeTo?: number) {
     const s = storeWith({ c1: 1 });
     const id = newOrder(s);
@@ -98,24 +98,26 @@ describe('1 · commission: hold on acceptance, one debit on delivery, revenue fr
     valueOf(s.state().acceptOffer(offer.id, 'c1'));
     const accepted = s.state().orders.find((o) => o.id === id)!;
     if (rateChangeTo !== undefined) valueOf(s.state().setCommissionRate(rateChangeTo));
-    for (let i = 0; i < 4; i++) s.state().advanceDelivery(id, 'c1');
+    for (let i = 0; i < 4; i++) { s.state().arriveAtPickup(id, 'c1'); s.state().advanceDelivery(id, 'c1'); }
     return { s, id, accepted };
   }
 
-  it('acceptance locks rate and amount (a hold, not revenue); delivery posts exactly one debit', () => {
+  it('acceptance snapshots rate and amount without any hold; delivery posts exactly one debit', () => {
     const s = storeWith({ c1: 1 });
     const id = newOrder(s);
+    const balanceBefore = captainBalance(s.state(), 'c1');
     valueOf(s.state().acceptOffer(pending(s, id)[0].id, 'c1'));
     const o = s.state().orders.find((x) => x.id === id)!;
     expect(o.commissionBp).toBe(2000);
     expect(o.commissionFils).toBe(commissionFils(o.deliveryPrice, 2000));
-    expect(heldCommission(s.state().orders, 'c1')).toBe(o.commissionFils);
+    // No hold: the balance is unchanged by acceptance.
+    expect(captainBalance(s.state(), 'c1')).toBe(balanceBefore);
     expect(commissionRevenue(s.state().walletTx, Date.now(), 'all').amount).toBe(0);
-    for (let i = 0; i < 4; i++) s.state().advanceDelivery(id, 'c1');
+    for (let i = 0; i < 4; i++) { s.state().arriveAtPickup(id, 'c1'); s.state().advanceDelivery(id, 'c1'); }
     const debits = s.state().walletTx.filter((t) => t.type === 'commission_debit');
     expect(debits).toHaveLength(1);
     expect(debits[0]).toMatchObject({ captainId: 'c1', orderId: id, amount: -o.commissionFils!, idempotencyKey: `commission:${id}` });
-    expect(heldCommission(s.state().orders, 'c1')).toBe(0);
+    expect(captainBalance(s.state(), 'c1')).toBe(balanceBefore - o.commissionFils!);
     expect(commissionRevenue(s.state().walletTx, Date.now(), 'today')).toEqual({ amount: o.commissionFils, orders: 1 });
   });
 
@@ -137,12 +139,13 @@ describe('1 · commission: hold on acceptance, one debit on delivery, revenue fr
     expect(s.state().orders.find((o) => o.id === next)!.commissionBp).toBe(1000);
   });
 
-  it('cancelling before acceptance creates no hold and no revenue; top-ups are never revenue', () => {
+  it('cancelling before completion moves no money; top-ups are never revenue', () => {
     const s = storeWith({ c1: 1 });
     const id = newOrder(s);
+    const before = captainBalance(s.state(), 'c1');
     valueOf(s.state().cancelOrder(id, 'test'));
-    valueOf(s.state().rechargeWallet('c1', 5_000, 'op-x'));
-    expect(heldCommission(s.state().orders, 'c1')).toBe(0);
+    expect(captainBalance(s.state(), 'c1')).toBe(before);
+    expect(s.state().walletTx.some((t) => t.orderId === id)).toBe(false);
     expect(commissionRevenue(s.state().walletTx, Date.now(), 'all').amount).toBe(0);
   });
 

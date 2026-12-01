@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { NO_EXACT_LOCATION, isAreaOnly } from '@/domain/destination';
-import { BellOff, Check, MapPin, Store, Timer, X, AlertCircle, Lock } from 'lucide-react';
+import { BellOff, Check, MapPin, Store, Timer, AlertCircle, Lock } from 'lucide-react';
+import { ScheduledCommitments } from './ScheduledCommitments';
 import { useAppStore } from '@/app/state';
 import type { CaptainView } from '@/shared/hooks/application';
 import { describeReasons } from '@/domain/eligibility';
@@ -11,14 +12,17 @@ import { Badge, Button, EmptyState } from '@/shared/components/ui';
 import { reportResult } from '@/shared/components/toast';
 import { formatCountdown, formatTime } from '@/shared/lib/format';
 
-/** Eligible offers visible to this Captain only (SRS §6.5). */
+/**
+ * Eligible offers visible to this Captain only (SRS §6.5), plus the Captain's confirmed scheduled
+ * commitments. Offers have a single «قبول» action: there is no reject/decline (owner 2026-12-02);
+ * ignoring an offer lets it expire, which is an operational event, never a cancellation or a debit.
+ * Offer cards carry no customer personal data (name/phone appear only after acceptance).
+ */
 export function OffersTab({ view, now }: { view: CaptainView; now: number }) {
   const offers = useAppStore((s) => s.offers);
   const orders = useAppStore((s) => s.orders);
   const merchants = useAppStore((s) => s.merchants);
-  const threshold = useAppStore((s) => s.demo.walletThreshold);
   const acceptOffer = useAppStore((s) => s.acceptOffer);
-  const rejectOffer = useAppStore((s) => s.rejectOffer);
   const [busy, setBusy] = useState<string | null>(null);
 
   const mine = offers
@@ -34,17 +38,18 @@ export function OffersTab({ view, now }: { view: CaptainView; now: number }) {
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <p className="font-bold">لن تصلك عروض جديدة حالياً</p>
-            <p className="text-xs">{describeReasons(notEligible, threshold)}</p>
-            {notEligible.includes('insufficient_wallet') && <p className="mt-1 text-xs">يتم شحن المحفظة من إدارة شهم.</p>}
+            <p className="text-xs">{describeReasons(notEligible)}</p>
           </div>
         </div>
       )}
+
+      <ScheduledCommitments view={view} />
 
       {mine.length === 0 ? (
         <EmptyState
           icon={<BellOff className="h-6 w-6" />}
           title="لا توجد عروض حالياً"
-          description={view.eligibility.eligible ? 'ستظهر هنا العروض القريبة منك فور توفرها.' : 'تأكد من أنك متاح ومن كفاية رصيد المحفظة.'}
+          description={view.eligibility.eligible ? 'ستظهر هنا العروض القريبة منك فور توفرها.' : 'تأكد من أنك متاح ومن توفر موقعك.'}
         />
       ) : (
         mine.map((offer) => {
@@ -100,27 +105,9 @@ export function OffersTab({ view, now }: { view: CaptainView; now: number }) {
                     </div>
                   </li>
                 </ol>
-                {order.customerPhone && (
-                  <p className="text-xs text-ink-muted">
-                    هاتف العميل: <span dir="ltr">{order.customerPhone}</span>
-                  </p>
-                )}
-
-                <div className="grid grid-cols-[1fr_2fr] gap-2 pt-1">
+                <div className="pt-1">
                   <Button
-                    variant="outline"
-                    size="lg"
-                    icon={<X className="h-4 w-4" />}
-                    disabled={busy === offer.id}
-                    onClick={() => {
-                      setBusy(offer.id);
-                      reportResult(rejectOffer(offer.id, view.captain.id), 'تم رفض العرض');
-                      setBusy(null);
-                    }}
-                  >
-                    رفض
-                  </Button>
-                  <Button
+                    className="w-full"
                     variant="secondary"
                     size="lg"
                     icon={<Check className="h-5 w-5" />}

@@ -21,7 +21,7 @@ import {
   locationReportIntervalSec,
 } from '@/domain/location';
 import { MAX_ORDER_TOTAL_FILS, ORDER_TOTAL_ERROR, ORDER_TOTAL_PRECISION_ERROR, ORDER_TOTAL_TOO_LARGE, isValidOrderTotal, parseOrderTotal } from '@/domain/orderTotal';
-import { MAX_TOPUP_FILS, TOPUP_AMOUNT_ERROR, TOPUP_LIMIT_ERROR, heldCommission, ledgerBalance, realizedCommission, topUpAmountError } from '@/domain/wallet';
+import { MAX_WALLET_BALANCE_FILS, RECHARGE_AMOUNT_ERROR, RECHARGE_LIMIT_ERROR, captainDeliveryStats, ledgerBalance, realizedCommission, rechargeAmountError, rechargeHeadroom } from '@/domain/wallet';
 import type { DeliveryOrder, WalletTransaction } from '@/domain/types';
 import { SQUARE, T0, makeArea, makeCaptain } from '../../fixtures';
 
@@ -37,12 +37,18 @@ describe('1 · commission and wallet ledger', () => {
     expect(commissionFils(1_255, 2000)).toBe(251); // 251.0 → half up only where it applies
   });
 
-  it('top-up: positive whole fils up to 5.000 JOD per transaction', () => {
-    expect(MAX_TOPUP_FILS).toBe(5_000);
-    expect(topUpAmountError(5_000)).toBeNull();
-    expect(topUpAmountError(1)).toBeNull();
-    expect(topUpAmountError(5_001)).toBe(TOPUP_LIMIT_ERROR);
-    for (const bad of [0, -1, 1.5, Number.NaN]) expect(topUpAmountError(bad)).toBe(TOPUP_AMOUNT_ERROR);
+  // Owner decision 2026-12-02 (binding examples): the limit is the RESULTING balance, not each transfer.
+  it('recharge: the resulting balance may not exceed 5.000 JOD (binding examples)', () => {
+    expect(MAX_WALLET_BALANCE_FILS).toBe(5_000);
+    expect(rechargeAmountError(1_000, 4_000)).toBeNull(); // 4,000 + 1,000 = 5,000 allowed
+    expect(rechargeAmountError(1_001, 4_000)).toBe(RECHARGE_LIMIT_ERROR); // 4,000 + 1,001 refused
+    expect(rechargeAmountError(500, 4_500)).toBeNull(); // 4,500 + 500 allowed …
+    expect(rechargeHeadroom(4_500)).toBe(500); // … and the remaining allowance shows 0.500 JOD
+    expect(rechargeAmountError(6_000, -1_000)).toBeNull(); // -1,000 + 6,000 = 5,000: not refused for being > 5 JOD
+    expect(rechargeHeadroom(-1_000)).toBe(6_000);
+    expect(rechargeHeadroom(7_000)).toBe(0); // an existing over-cap balance is shown, never clamped
+    expect(rechargeAmountError(1, 7_000)).toBe(RECHARGE_LIMIT_ERROR);
+    for (const bad of [0, -1, 1.5, Number.NaN]) expect(rechargeAmountError(bad, 0)).toBe(RECHARGE_AMOUNT_ERROR);
   });
 
   it('balance is the signed ledger sum; revenue counts commission debits only, never top-ups', () => {
@@ -52,16 +58,21 @@ describe('1 · commission and wallet ledger', () => {
     expect(realizedCommission([tx({ amount: 5_000 })])).toBe(0);
   });
 
-  it('a hold is the snapshot on accepted, undelivered orders — not delivered, cancelled or legacy ones', () => {
+  it('lifetime earnings = Σ(full fee − locked commission) of orders this Captain delivered', () => {
     const orders = [
-      order({ id: 'a', status: 'accepted', commissionFils: 300 }),
-      order({ id: 'b', status: 'on_the_way', commissionFils: 200 }),
-      order({ id: 'c', status: 'delivered', commissionFils: 999 }),
-      order({ id: 'd', status: 'cancelled', commissionFils: 999 }),
-      order({ id: 'e', status: 'picked_up' }), // accepted before commission existed
-      order({ id: 'f', status: 'accepted', commissionFils: 999, captainId: 'c-2' }),
+      order({ id: 'a', status: 'delivered', deliveryPrice: 2_000, commissionFils: 400 }),
+      order({ id: 'b', status: 'delivered', deliveryPrice: 1_500, commissionFils: 300 }),
+      order({ id: 'c', status: 'accepted', deliveryPrice: 9_000, commissionFils: 1_800 }), // not delivered
+      order({ id: 'd', status: 'cancelled', deliveryPrice: 9_000, commissionFils: 1_800 }),
+      order({ id: 'e', status: 'delivered', deliveryPrice: 9_000, commissionFils: 1_800, captainId: 'c-2' }), // someone else
     ];
-    expect(heldCommission(orders, 'c-1')).toBe(500);
+    expect(captainDeliveryStats(orders, 'c-1')).toEqual({ deliveredCount: 2, earnings: 2_800, missingSnapshots: 0 });
+  });
+
+  it('a missing historical commission snapshot is never treated as zero: earnings are unavailable', () => {
+    const orders = [order({ id: 'a', status: 'delivered', deliveryPrice: 2_000, commissionFils: 400 }), order({ id: 'b', status: 'delivered', deliveryPrice: 1_000 })];
+    expect(captainDeliveryStats(orders, 'c-1')).toEqual({ deliveredCount: 2, earnings: null, missingSnapshots: 1 });
+    expect(captainDeliveryStats([], 'c-1')).toEqual({ deliveredCount: 0, earnings: 0, missingSnapshots: 0 });
   });
 
   it('a typed rate becomes basis points without floats, within 0–100%', () => {
@@ -76,18 +87,19 @@ describe('1 · commission and wallet ledger', () => {
   });
 });
 
-describe('2 · dispatch rounds: 3 within 5 km → next 3 within 10 km → all left within 10 km', () => {
+describe('2 · dispatch: start at 3 km, never beyond 10 km, small bounded batches', () => {
   const ranked = (km: number[]): RankedCaptain[] => km.map((k, i) => ({ captain: makeCaptain({ id: `c${i}` }), distanceMeters: k * 1000 }));
 
-  it('the policy is three 5/10/10 km rounds and nobody beyond 10 km', () => {
-    expect(DISPATCH_ROUNDS.map((r) => [r.radiusMeters, r.maxCaptains])).toEqual([[5_000, 3], [10_000, 3], [10_000, null]]);
+  it('the first batch starts at 3 km, no batch goes beyond 10 km, and every batch is bounded (no city-wide round)', () => {
+    expect(DISPATCH_ROUNDS[0].radiusMeters).toBe(3_000);
+    expect(Math.max(...DISPATCH_ROUNDS.map((r) => r.radiusMeters))).toBe(10_000);
     expect(MAX_DISPATCH_RADIUS_M).toBe(10_000);
-    expect(describeRound(DISPATCH_ROUNDS[0])).toBe('أقرب 3 كباتن مؤهلين ضمن 5 كم');
-    expect(describeRound(DISPATCH_ROUNDS[2])).toBe('كل الكباتن المؤهلين المتبقين ضمن 10 كم');
+    expect(DISPATCH_ROUNDS.every((r) => Number.isInteger(r.maxCaptains) && r.maxCaptains > 0)).toBe(true);
+    expect(describeRound(DISPATCH_ROUNDS[0])).toBe('أقرب 3 كباتن مؤهلين ضمن 3 كم');
   });
 
-  it('round 1 takes the 3 nearest within 5 km; exactly 5 km is inside', () => {
-    const r = ranked([1, 2, 4, 5, 5.001]);
+  it('batch 1 takes the nearest within 3 km; exactly 3 km is inside', () => {
+    const r = ranked([1, 2, 2.5, 3, 3.001]);
     expect(selectRoundCandidates(r, DISPATCH_ROUNDS[0], new Set()).map((x) => x.captain.id)).toEqual(['c0', 'c1', 'c2']);
     expect(selectRoundCandidates(r, DISPATCH_ROUNDS[0], new Set(['c0', 'c1', 'c2'])).map((x) => x.captain.id)).toEqual(['c3']);
   });
@@ -97,7 +109,10 @@ describe('2 · dispatch rounds: 3 within 5 km → next 3 within 10 km → all le
     const offered = new Set(['c0', 'c1', 'c2']);
     expect(selectRoundCandidates(r, DISPATCH_ROUNDS[1], offered).map((x) => x.captain.id)).toEqual(['c3', 'c4', 'c5']);
     ['c3', 'c4', 'c5'].forEach((id) => offered.add(id));
+    // The last batch is bounded too: it never sweeps everyone left in range.
     expect(selectRoundCandidates(r, DISPATCH_ROUNDS[2], offered).map((x) => x.captain.id)).toEqual(['c6', 'c7']);
+    const crowded = ranked([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(selectRoundCandidates(crowded, DISPATCH_ROUNDS[2], new Set()).length).toBe(3);
   });
 
   it('end reasons: nobody eligible / nobody in range / everyone in range offered', () => {

@@ -2,25 +2,32 @@ import type { Captain, LatLng } from './types';
 import { formatDistance, haversineMeters } from './geo';
 
 /**
- * Public dispatch rounds (owner, 2026-11-25), each 60 s, measured from the **Merchant pickup**:
- *  1. the 3 nearest eligible Captains within 5 km;
- *  2. the next 3 nearest within 10 km who have not been offered this order;
- *  3. every remaining eligible Captain within 10 km.
- * No acceptance after round 3 → Admin queue, never a 4th automatic round.
+ * Public dispatch policy (owner decision 2026-12-02, superseding «5 km → 10 km → everyone in the
+ * city»): the search **starts at 3 km**, never goes beyond **10 km**, sends small batches (never a
+ * broadcast to every Captain in range) and then hands the order to the Admin queue. Measured from
+ * the **Merchant pickup** (haversine in the prototype; road distance is open, O-004).
  *
- * Proposed readings awaiting owner confirmation: «3 إلى 5 كيلو» = three Captains within 5 km (not
- * a 3–5 km band); round 2 targets three; rounds 2 and 3 also last 60 s. Change them here only.
+ * Approved: the 3 km start, the 10 km maximum, small batches, Admin hand-off.
+ * NOT approved — simulation values only, kept here in one place: the number of batches (3), the
+ * batch size (3), the intermediate radius (straight to 10 km after the first batch) and the 60 s
+ * window. They are recorded as open in docs/decisions/OPEN_QUESTIONS.md and must not be presented
+ * as production policy.
  */
 export interface DispatchRoundPolicy {
   radiusMeters: number;
-  /** null = everyone left within the radius. */
-  maxCaptains: number | null;
+  /** Captains in this batch (always bounded: there is no "everyone left" batch). */
+  maxCaptains: number;
 }
 
+export const INITIAL_DISPATCH_RADIUS_M = 3_000;
+export const MAXIMUM_DISPATCH_RADIUS_M = 10_000;
+/** Simulation batch size — open owner decision. */
+export const SIMULATION_BATCH_SIZE = 3;
+
 export const DISPATCH_ROUNDS: readonly DispatchRoundPolicy[] = [
-  { radiusMeters: 5_000, maxCaptains: 3 },
-  { radiusMeters: 10_000, maxCaptains: 3 },
-  { radiusMeters: 10_000, maxCaptains: null },
+  { radiusMeters: INITIAL_DISPATCH_RADIUS_M, maxCaptains: SIMULATION_BATCH_SIZE },
+  { radiusMeters: MAXIMUM_DISPATCH_RADIUS_M, maxCaptains: SIMULATION_BATCH_SIZE },
+  { radiusMeters: MAXIMUM_DISPATCH_RADIUS_M, maxCaptains: SIMULATION_BATCH_SIZE },
 ];
 
 export const DISPATCH_ROUND_SEC = 60;
@@ -29,10 +36,9 @@ export const MAX_DISPATCH_RADIUS_M = Math.max(...DISPATCH_ROUNDS.map((r) => r.ra
 
 export const roundPolicy = (attempt: number): DispatchRoundPolicy | undefined => DISPATCH_ROUNDS[attempt - 1];
 
-/** "أقرب 3 كباتن ضمن 5 كم" / "كل الكباتن المتبقين ضمن 10 كم". */
+/** "أقرب 3 كباتن مؤهلين ضمن 3 كم". */
 export function describeRound(policy: DispatchRoundPolicy): string {
-  const radius = formatDistance(policy.radiusMeters);
-  return policy.maxCaptains === null ? `كل الكباتن المؤهلين المتبقين ضمن ${radius}` : `أقرب ${policy.maxCaptains} كباتن مؤهلين ضمن ${radius}`;
+  return `أقرب ${policy.maxCaptains} كباتن مؤهلين ضمن ${formatDistance(policy.radiusMeters)}`;
 }
 
 export const ROUNDS_EXHAUSTED_REASON = `لم يقبل أي كابتن بعد ${MAX_DISPATCH_ROUNDS} محاولات`;
@@ -87,5 +93,5 @@ export function rankByProximity(captains: Captain[], pickup: LatLng): RankedCapt
  */
 export function selectRoundCandidates(ranked: RankedCaptain[], policy: DispatchRoundPolicy, alreadyOffered: ReadonlySet<string>): RankedCaptain[] {
   const inRange = ranked.filter((r) => r.distanceMeters <= policy.radiusMeters && !alreadyOffered.has(r.captain.id));
-  return policy.maxCaptains === null ? inRange : inRange.slice(0, policy.maxCaptains);
+  return inRange.slice(0, policy.maxCaptains);
 }

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useAppStore } from '@/app/state';
+import { isAutoDispatchEligible } from '@/domain/dispatch';
 import { useCaptainViews, useNow } from '@/shared/hooks/application';
 import type { DeliveryOrder } from '@/domain/types';
 import { destinationParts } from '@/domain/destination';
@@ -11,11 +12,18 @@ import { CaptainStatusBadge, FreshnessBadge } from '@/shared/components/StatusBa
 import { reportResult } from '@/shared/components/toast';
 import { cn } from '@/shared/lib/cn';
 
-/** Private/manual dispatch: offer an order exclusively to one Captain (SRS §4.8). */
+/**
+ * Manual dispatch for one order.
+ * - Instant order: a private offer to one eligible Captain (SRS §4.8), who accepts it in the app.
+ * - Scheduled order (owner 2026-12-02): after coordinating on WhatsApp outside the system, Admin
+ *   confirms one Captain's **future commitment**. No offer and no second acceptance: the Captain later
+ *   presses «بدء الذهاب للاستلام». Only an active account is required now; availability and the
+ *   one-active-delivery rule are checked when the Captain starts.
+ */
 export function PrivateAssignDialog({ order, onClose }: { order: DeliveryOrder | null; onClose: () => void }) {
   const now = useNow(5000);
   const views = useCaptainViews(now);
-  const threshold = useAppStore((s) => s.demo.walletThreshold);
+  const confirmCommitment = useAppStore((s) => s.confirmScheduledCommitment);
   const timeout = useAppStore((s) => s.demo.offerTimeoutSec);
   const assignPrivate = useAppStore((s) => s.assignPrivate);
   const [selected, setSelected] = useState<string | null>(null);
@@ -33,10 +41,13 @@ export function PrivateAssignDialog({ order, onClose }: { order: DeliveryOrder |
     onClose();
   };
 
+  const scheduled = !!order && !isAutoDispatchEligible(order);
   const submit = () => {
     if (!order || !selected) return;
     setSubmitting(true);
-    const ok = reportResult(assignPrivate(order.id, selected), 'تم إرسال العرض الخاص للكابتن');
+    const ok = scheduled
+      ? reportResult(confirmCommitment(order.id, selected), 'تم تأكيد الالتزام المؤجل للكابتن')
+      : reportResult(assignPrivate(order.id, selected), 'تم إرسال العرض الخاص للكابتن');
     setSubmitting(false);
     if (ok) close();
   };
@@ -46,15 +57,15 @@ export function PrivateAssignDialog({ order, onClose }: { order: DeliveryOrder |
       open={!!order}
       onClose={close}
       size="lg"
-      title={`إسناد خاص — ${order?.reference ?? ''}`}
-      description="يظهر العرض للكابتن المختار فقط. يُعاد التحقق من الأهلية عند الإرسال وعند القبول."
+      title={`${scheduled ? 'تأكيد التزام مؤجل' : 'إسناد خاص'} — ${order?.reference ?? ''}`}
+      description={scheduled ? 'اختر الكابتن الذي تم التنسيق معه عبر واتساب. لا يحتاج إلى قبول ثانٍ؛ يبدأ الرحلة بنفسه بزر «بدء الذهاب للاستلام».' : 'يظهر العرض للكابتن المختار فقط. يُعاد التحقق من الأهلية عند الإرسال وعند القبول.'}
       footer={
         <>
           <Button variant="outline" onClick={close}>
             إلغاء
           </Button>
           <Button onClick={submit} disabled={!selected} loading={submitting}>
-            إرسال العرض الخاص
+            {scheduled ? 'تأكيد الالتزام' : 'إرسال العرض الخاص'}
           </Button>
         </>
       }
@@ -66,7 +77,7 @@ export function PrivateAssignDialog({ order, onClose }: { order: DeliveryOrder |
           </div>
           <ul className="space-y-2" role="radiogroup" aria-label="اختر الكابتن">
             {ranked.map((v) => {
-              const disabled = !v.eligibility.eligible;
+              const disabled = scheduled ? v.captain.status !== 'active' : !v.eligibility.eligible;
               return (
                 <li key={v.captain.id}>
                   <button
@@ -85,7 +96,7 @@ export function PrivateAssignDialog({ order, onClose }: { order: DeliveryOrder |
                       <p className="text-xs text-ink-muted">
                         {Number.isFinite(v.distance) ? `${formatDistance(v.distance)} من التاجر (خط مستقيم)` : 'لا يوجد موقع'} · رصيد {formatMoney(v.balance)}
                       </p>
-                      {disabled && <p className="mt-1 text-xs font-medium text-red-700">غير مؤهل: {describeReasons(v.eligibility.reasons, threshold)}</p>}
+                      {disabled && <p className="mt-1 text-xs font-medium text-red-700">{scheduled ? 'الحساب غير مفعّل' : `غير مؤهل: ${describeReasons(v.eligibility.reasons)}`}</p>}
                     </div>
                     <CaptainStatusBadge status={v.opStatus} />
                     <FreshnessBadge freshness={v.freshness} />
@@ -94,7 +105,7 @@ export function PrivateAssignDialog({ order, onClose }: { order: DeliveryOrder |
               );
             })}
           </ul>
-          <OpenDecision id="O-006 / O-031">مهلة العرض الخاص {timeout} ثانية (قيمة تجريبية). عند الرفض أو انتهاء المهلة يعود الطلب إلى طابور الإدارة. تجاوز قيود الأهلية غير مسموح.</OpenDecision>
+          {scheduled ? <OpenDecision id="O-04">تعديل الموعد بعد التأكيد، والبدء المبكر، وعدم الحضور غير محسومة بعد ولا ينفذها هذا النموذج.</OpenDecision> : <OpenDecision id="O-006 / O-031">مهلة العرض الخاص {timeout} ثانية (قيمة تجريبية). عند الرفض أو انتهاء المهلة يعود الطلب إلى طابور الإدارة. تجاوز قيود الأهلية غير مسموح.</OpenDecision>}
         </div>
       )}
     </Dialog>

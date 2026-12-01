@@ -58,7 +58,7 @@ check(o1.ok, 'order to Khalda from pin');
 const order1 = S().orders.find((o) => o1.ok && o.id === o1.value.id)!;
 check(order1.deliveryPrice === 2000 && order1.areaName === 'خلدا', 'order stores JOD 2.00');
 check(!!order1.pricingSnapshotAt, 'pricing snapshot timestamp');
-check(!('customerName' in order1) && S().orders.every((o) => !('customerName' in o)), 'orders carry no customer name (Master Prompt §13)');
+check(order1.customerName === undefined, 'a blank optional customer name is stored as absent, never a placeholder (owner 2026-12-02)');
 check(order1.destination.position?.lat === at('a-khalda').lat && !order1.destination.approximate, 'order stores the exact customer pin');
 check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: 31.5, lng: 36.5 } }).ok, 'pin outside every zone rejected');
 check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: NaN, lng: 0 } }).ok, 'missing/invalid pin rejected');
@@ -95,9 +95,9 @@ check(o.status === 'awaiting_captain', `public dispatch still works (${o.status}
 const offer = S().offers.find((x) => x.orderId === o.id && x.status === 'pending')!;
 check(!!offer, 'offer created');
 check(S().acceptOffer(offer.id, offer.captainId).ok, 'captain accepts');
-for (let i = 0; i < 4; i++) S().advanceDelivery(o.id, offer.captainId);
+for (let i = 0; i < 4; i++) { S().arriveAtPickup(o.id, offer.captainId); S().advanceDelivery(o.id, offer.captainId); }
 check(S().orders.find((x) => x.id === o.id)!.status === 'delivered', 'delivered');
-check(!captainEligibility(S(), S().captains.find((c) => c.id === 'c-yazan')!).eligible, 'wallet eligibility intact');
+check(captainEligibility(S(), S().captains.find((c) => c.id === 'c-yazan')!).reasons.every((r) => (r as string) !== 'insufficient_wallet'), 'no wallet condition gates offers (hold and demo threshold removed, owner 2026-12-02)');
 
 section('Dispatch rounds: 5 km → 10 km → 10 km, 60 s each, then Admin queue (owner 2026-11-25)');
 const newOrder = () => {
@@ -139,8 +139,8 @@ check(!S().acceptOffer(o2offer.id, o2offer.captainId).ok, 'accepting the same of
 
 const r3 = newOrder();
 const o3offer = pendingOf(r3)[0];
-S().rejectOffer(o3offer.id, o3offer.captainId);
-check(orderById(r3).dispatchAttempt === 2, 'all offers declined → next round starts without waiting');
+S().tick(o3offer.expiresAt + 1);
+check(orderById(r3).dispatchAttempt === 2, 'unanswered offers expire → next batch starts (Captains have no reject action)');
 check(S().setPublicBroadcast(false).ok && orderById(r3).status === 'pending_dispatch' && pendingOf(r3).length === 0, 'broadcast off withdraws offers, no new public offers');
 S().tick(Date.now() + 10 * ROUND_MS);
 check(pendingOf(r3).length === 0, 'no rounds start while broadcast is off');
@@ -356,10 +356,9 @@ check(offersOf(schId).length === 0 && schOrder().status === 'pending_dispatch', 
 check(!S().dispatchPublic(schId).ok && offersOf(schId).length === 0, 'Admin cannot publish it to everyone');
 check(!isAutoDispatchEligible(schOrder()) && isAutoDispatchEligible({}), 'eligibility rule: scheduled no, immediate/legacy yes');
 const freeCaptain = S().captains.find((c) => captainEligibility(S(), c).eligible)!;
-check(S().assignPrivate(schId, freeCaptain.id).ok && schOrder().status === 'offered_privately', 'Admin assigns it privately');
-const privOffer = offersOf(schId).find((x) => x.status === 'pending')!;
-S().rejectOffer(privOffer.id, freeCaptain.id);
-check(schOrder().status === 'pending_dispatch' && schOrder().requestType === 'scheduled' && offersOf(schId).every((x) => x.mode === 'private'), 'a declined private offer returns it to the manual queue, never to broadcast');
+check(!S().assignPrivate(schId, freeCaptain.id).ok, 'a scheduled order is not offered privately (no second acceptance)');
+check(S().confirmScheduledCommitment(schId, freeCaptain.id).ok && schOrder().status === 'pending_dispatch' && schOrder().scheduledCommitment?.captainId === freeCaptain.id && !schOrder().captainId, 'Admin confirms a future commitment; it is not an active delivery');
+check(offersOf(schId).length === 0, 'confirming a commitment creates no offer');
 const imm = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda' });
 check(imm.ok && S().orders.find((x) => x.id === imm.value.id)!.requestType === 'immediate' && offersOf(imm.value.id).some((x) => x.mode === 'public'), 'immediate orders keep automatic dispatch');
 S().cancelOrder(schId, 'تنظيف');

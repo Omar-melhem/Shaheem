@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Ban, Eye, Inbox } from 'lucide-react';
 import { useAppStore } from '@/app/state';
 import type { DeliveryOrder } from '@/domain/types';
-import { CANCELLABLE_STATUSES } from '@/domain/orderStatus';
+import { adminCancellationError } from '@/domain/cancellation';
 import { formatMoney } from '@/domain/money';
 import { Card, CardHeader, DataTable, EmptyState, IconAction, RowActions } from '@/shared/components/ui';
 import { OrderStatusBadge } from '@/shared/components/StatusBadge';
@@ -15,7 +15,7 @@ const LATEST_COUNT = 8;
 const HEADERS = ['رقم الطلب', 'التاجر', 'المنطقة', 'رسوم التوصيل', 'الحالة', 'وقت الإنشاء', 'آخر تحديث'];
 const LEGEND = [
   { icon: <Eye />, label: 'عرض تفاصيل الطلب' },
-  { icon: <Ban />, label: 'إلغاء الطلب (قبل قبول الكابتن فقط، مع تأكيد)' },
+  { icon: <Ban />, label: 'إلغاء الطلب (كل المراحل عدا المُسلَّم، مع تأكيد)' },
 ];
 
 /** «أحدث الطلبات» with explicit headers and per-row icon actions (FU-1.2 §4). Reuses the order drawer and cancel dialog. */
@@ -36,7 +36,8 @@ export function LatestOrdersTable({ now }: { now: number }) {
       ) : (
         <DataTable headers={HEADERS} actionsLegend={LEGEND} minWidth={900}>
           {latest.map((o) => {
-            const cancellable = CANCELLABLE_STATUSES.includes(o.status);
+            const cancelRefusal = adminCancellationError(o);
+            const cancellable = cancelRefusal === null;
             return (
               <tr key={o.id} className="align-middle">
                 <th scope="row" className="whitespace-nowrap px-4 py-3 text-start font-mono font-bold text-ink" dir="ltr">{o.reference}</th>
@@ -50,7 +51,7 @@ export function LatestOrdersTable({ now }: { now: number }) {
                   <IconAction icon={<Eye />} label={`عرض تفاصيل ${o.reference}`} onClick={() => setDetailId(o.id)} />
                   <IconAction
                     icon={<Ban />}
-                    label={cancellable ? `إلغاء الطلب ${o.reference}` : 'الإلغاء متاح قبل قبول الكابتن فقط'}
+                    label={cancellable ? `إلغاء الطلب ${o.reference}` : cancelRefusal}
                     tone="danger"
                     disabled={!cancellable}
                     onClick={() => setCancelling(o)}

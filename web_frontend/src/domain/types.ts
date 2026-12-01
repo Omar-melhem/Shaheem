@@ -84,8 +84,13 @@ export interface Captain extends DemoCredentials {
   lastLocation?: CaptainLocation;
   /** Demo-only switch used to simulate GPS loss (SRS §19.7 Scenario D). */
   gpsSignal: 'ok' | 'lost';
-  /** Inherited, unconfirmed feature (SRS §4.5, O-033). */
+  /**
+   * Current Admin-set rating out of 5 (owner decision 2026-12-02; R2 `accounts.captains.admin_rating`).
+   * One value, not an average of trips or merchants. It is shown to the Captain on their account.
+   * Every change is audited (`AdminAuditEntry` kind `captain_rating`). Absent = not rated yet.
+   */
   rating?: number;
+  /** Internal Admin notes: never shown to the Captain or to any Merchant. */
   adminNotes?: string;
   createdAt: number;
 }
@@ -209,6 +214,8 @@ export interface DeliveryOrder {
   merchantId: ID;
   pickup: { position: LatLng; address: string };
   customerPhone?: string;
+  /** Optional customer name typed by the Merchant (owner 2026-12-02; D-A83). Absent when blank. */
+  customerName?: string;
   destination: Destination;
   areaId: ID;
   /** Snapshot so later area renames do not rewrite history. */
@@ -218,6 +225,7 @@ export interface DeliveryOrder {
    * left blank. Information only: it never feeds the fee, the commission or SHAHM's revenue.
    */
   mealValue?: Money;
+  /** Optional delivery notes for the customer leg — distinct from pickup instructions at the shop. */
   deliveryInstructions?: string;
   /** Missing on older orders = immediate. Scheduled orders are dispatched by Admin only (CR v1.4 §6). */
   requestType?: RequestType;
@@ -233,7 +241,27 @@ export interface DeliveryOrder {
    */
   commissionBp?: number;
   commissionFils?: Money;
+  /**
+   * The Captain currently responsible (or, on a delivered order, the Captain who completed it).
+   * Absent until an instant offer is accepted or a scheduled commitment is started.
+   */
   captainId?: ID;
+  /**
+   * First server-time moment the assigned Captain pressed «وصلت للمتجر» (owner decision 2026-12-02,
+   * R2 `orders.pickup_arrived_at`). Set once and never cleared — not by a repeat press and not by
+   * reassignment — so the Merchant's cancellation right does not reopen. It is a field plus a
+   * history event, not a new order status.
+   */
+  pickupArrivedAt?: number;
+  /**
+   * Scheduled order: the Admin-confirmed future commitment (owner decision 2026-12-02, R2
+   * `orders.scheduled_commitments`). It is **not** an active delivery: the Captain becomes
+   * responsible only when they press «بدء الذهاب للاستلام» (`activatedAt`).
+   */
+  scheduledCommitment?: ScheduledCommitment;
+  /** When and by whom the order was cancelled (Merchant before arrival, or Admin). */
+  cancelledAt?: number;
+  cancelledBy?: 'merchant' | 'admin';
   dispatchMode?: DispatchMode;
   /** Dispatch cycle counter (each public publish or private assignment starts one). */
   dispatchRound: number;
@@ -249,6 +277,17 @@ export interface DeliveryOrder {
   history: StatusHistoryEntry[];
 }
 
+export interface ScheduledCommitment {
+  captainId: ID;
+  confirmedAt: number;
+  confirmedBy: string;
+  /** Set when the Captain starts heading to pickup; the commitment then became the active delivery. */
+  activatedAt?: number;
+  /** Set when the commitment ended without activation (order cancelled). */
+  endedAt?: number;
+}
+
+/** `rejected` is kept for historical records only: Captains no longer have a reject action (owner 2026-12-02). */
 export type OfferStatus = 'pending' | 'accepted' | 'rejected' | 'expired' | 'withdrawn';
 
 export interface DispatchOffer {
@@ -294,7 +333,9 @@ export interface WalletTransaction {
 /** Admin audit trail: financial policy and account-security actions. Never holds a password. */
 export type AdminAuditEntry =
   | { id: ID; kind: 'commission_rate'; previousBp: number; nextBp: number; actor: ActorRef; at: number }
-  | { id: ID; kind: 'password_reset'; targetRole: 'merchant' | 'captain'; targetId: ID; targetName: string; actor: ActorRef; at: number };
+  | { id: ID; kind: 'password_reset'; targetRole: 'merchant' | 'captain'; targetId: ID; targetName: string; actor: ActorRef; at: number }
+  /** Admin rating change with before/after values (owner 2026-12-02). Notes are never copied here. */
+  | { id: ID; kind: 'captain_rating'; targetId: ID; targetName: string; previous?: number; next?: number; actor: ActorRef; at: number };
 
 export type SupportChannel = 'phone' | 'whatsapp' | 'email' | 'other';
 
@@ -332,8 +373,6 @@ export interface OpsAlert {
  * rules — each maps to an open SRS decision.
  */
 export interface DemoSettings {
-  /** O-020: wallet amount a Captain must hold to qualify. */
-  walletThreshold: Money;
   /** O-006: seconds a Captain has to respond to a private offer. Public rounds are fixed at 60 s. */
   offerTimeoutSec: number;
   /** Seconds without a GPS update before a trip location is shown as stale. */

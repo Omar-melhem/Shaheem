@@ -38,7 +38,6 @@ export function CaptainsPage() {
   const now = useNow(5000);
   const views = useCaptainViews(now);
   const orders = useAppStore((s) => s.orders);
-  const threshold = useAppStore((s) => s.demo.walletThreshold);
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
   const [account, setAccount] = useState<AccountFilter>('');
@@ -124,7 +123,7 @@ export function CaptainsPage() {
                     <FreshnessBadge freshness={v.freshness} />
                     {c.lastLocation && <p className="mt-0.5 text-[11px] text-ink-muted">{formatRelative(c.lastLocation.recordedAt, now)}</p>}
                   </td>
-                  <td className={cn('whitespace-nowrap px-4 py-3 font-bold', v.balance < threshold && 'text-red-700')}>{formatMoney(v.balance)}</td>
+                  <td className={cn('whitespace-nowrap px-4 py-3 font-bold', v.balance < 0 && 'text-red-700')}>{formatMoney(v.balance)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs">{c.rating ? `${'★'.repeat(c.rating)}${'☆'.repeat(5 - c.rating)}` : <span className="text-ink-muted">—</span>}</td>
                   <td className="px-4 py-3">{orders.filter((o) => o.captainId === c.id && o.status === 'delivered').length}</td>
                   <RowActions>

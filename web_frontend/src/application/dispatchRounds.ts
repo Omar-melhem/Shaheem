@@ -15,8 +15,8 @@ import { SYSTEM_ACTOR, type AppData } from '@/application/data';
 import { eligibleCaptains } from './captainQueries';
 import { note, pushAlert, transition, uid } from './orderMutations';
 
-// Public dispatch rounds (owner, 2026-11-25: 3 within 5 km → next 3 within 10 km → all left within
-// 10 km, 60 s each). In the prototype the browser simulation clock drives expiry; in production the
+// Public dispatch batches (owner 2026-12-02: start at 3 km, at most 10 km, small batches, then the
+// Admin queue; batch count/size/intermediate radius/window are simulation values — domain/dispatch.ts). In the prototype the browser simulation clock drives expiry; in production the
 // rounds, their persisted start/expiry times, atomic accept/expire and the 3-round cap belong to a
 // backend job — a page timer is never the dispatcher clock.
 
@@ -87,7 +87,7 @@ export function startPublicDispatch(data: AppData, order: DeliveryOrder, actor: 
 }
 
 /**
- * Called after an offer is rejected, expires or is withdrawn. A round ends when
+ * Called after an offer expires or is withdrawn (or, for historical data, was rejected). A round ends when
  * none of its offers is still pending (all declined, or the 60 s window passed).
  */
 export function afterOfferResolved(data: AppData, orderId: ID, now: number, reason: 'rejected' | 'expired' | 'withdrawn') {

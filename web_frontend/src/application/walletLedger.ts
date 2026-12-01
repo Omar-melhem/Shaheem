@@ -1,6 +1,6 @@
 import type { DeliveryOrder, ID, Money } from '@/domain/types';
 import { COMMISSION_RATE_ERROR, commissionFils, isValidCommissionBp } from '@/domain/commission';
-import { commissionKey, rechargeKey, topUpAmountError } from '@/domain/wallet';
+import { commissionKey, ledgerBalance, rechargeAmountError, rechargeKey } from '@/domain/wallet';
 import { ADMIN_ACTOR, SYSTEM_ACTOR, type AppData } from './data';
 import { uid } from './orderMutations';
 import { done, fail, ok, type Result } from './result';
@@ -23,21 +23,28 @@ export function rechargeCaptainWallet(d: AppData, now: number, captainId: ID, am
   if (existing) {
     return existing.captainId === captainId && existing.amount === amount ? ok({ duplicate: true }) : fail('رقم العملية مستخدم لعملية أخرى');
   }
-  const amountError = topUpAmountError(amount);
+  // The ceiling applies to the resulting balance, evaluated inside this single store update (the
+  // demo's unit of work). Production must evaluate it atomically in one database transaction.
+  const amountError = rechargeAmountError(amount, ledgerBalance(d.walletTx, captainId));
   if (amountError) return fail(amountError);
   d.walletTx.unshift({ id: uid('tx'), captainId, type: 'recharge', amount, createdAt: now, actor: ADMIN_ACTOR, idempotencyKey: key });
   return ok({ duplicate: false });
 }
 
-/** Locks the current rate and amount on the order when a Captain accepts. Later rate changes never touch it. */
-export function lockCommission(d: AppData, order: DeliveryOrder) {
+/**
+ * Snapshots the current rate and amount on the order (prototype moment: acceptance). This is **not**
+ * a hold: nothing is reserved from the wallet and the balance does not change. Later rate changes
+ * never touch an existing snapshot. The snapshot moment itself is an open owner question.
+ */
+export function snapshotCommission(d: AppData, order: DeliveryOrder) {
   if (order.commissionFils !== undefined) return;
   order.commissionBp = d.settings.commissionBp;
   order.commissionFils = commissionFils(order.deliveryPrice, d.settings.commissionBp);
 }
 
 /**
- * Turns the order's held commission into its single debit when it is delivered. Idempotent: a
+ * Posts the order's single commission debit when it is delivered — the only financial effect of an
+ * order on the Captain wallet. Idempotent: a
  * retried completion finds the existing `commission:{orderId}` entry and adds nothing. Orders
  * accepted before commission existed have no snapshot and are never charged. A low balance never
  * blocks the delivery; the balance may go negative and the eligibility rule then applies.
@@ -60,7 +67,7 @@ export function settleDeliveredCommission(d: AppData, order: DeliveryOrder, now:
   });
 }
 
-/** Admin changes the global rate; audited with old and new values, applied to new acceptances only. */
+/** Admin changes the global rate; audited with old and new values, applied to later snapshots only. */
 export function updateCommissionRate(d: AppData, now: number, bp: number): Result {
   if (!isValidCommissionBp(bp)) return fail(COMMISSION_RATE_ERROR);
   const previousBp = d.settings.commissionBp;

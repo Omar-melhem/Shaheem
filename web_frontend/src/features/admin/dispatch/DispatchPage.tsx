@@ -76,7 +76,7 @@ export function DispatchPage() {
             <li key={i} className="rounded-lg bg-cream px-2.5 py-1 text-xs"><b className="text-ink">الجولة {i + 1}:</b> {describeRound(policy)}</li>
           ))}
         </ol>
-        <OpenDecision id="بانتظار التأكيد">«3 إلى 5 كيلو» مفهومة كأقرب 3 كباتن ضمن 5 كم، وعدد الجولة الثانية (3) ومدة الجولتين الثانية والثالثة مقترحة. الجولات هنا بساعة محاكاة داخل المتصفح؛ في الإنتاج يديرها الخادم.</OpenDecision>
+        <OpenDecision id="بانتظار التأكيد">المعتمد: البداية 3 كم والحد الأقصى 10 كم بدفعات صغيرة ثم طابور الإدارة. عدد الدفعات وحجمها والنطاق الوسيط والمهلة قيم محاكاة غير معتمدة. الجولات هنا بساعة محاكاة داخل المتصفح؛ في الإنتاج يديرها الخادم.</OpenDecision>
       </Card>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:[grid-template-areas:'queues_offers']">

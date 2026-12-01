@@ -1,7 +1,7 @@
 import type { Captain, DeliveryOrder, ID, Money } from '@/domain/types';
 import { evaluateEligibility } from '@/domain/eligibility';
 import { isActiveDelivery } from '@/domain/orderStatus';
-import { heldCommission, ledgerBalance } from '@/domain/wallet';
+import { captainDeliveryStats as deliveryStats, ledgerBalance, type CaptainDeliveryStats } from '@/domain/wallet';
 import type { AppData } from '@/application/data';
 
 // Pure reads over AppData, shared by the store, the dispatch rounds and selectors.
@@ -11,9 +11,9 @@ export function captainBalance(data: AppData, captainId: ID): Money {
   return ledgerBalance(data.walletTx, captainId);
 }
 
-/** Commission reserved on the Captain's accepted, undelivered orders (not yet debited). */
-export function captainHeldCommission(data: Pick<AppData, 'orders'>, captainId: ID): Money {
-  return heldCommission(data.orders, captainId);
+/** Lifetime delivered count and net earnings (fee − locked commission), null when a snapshot is missing. */
+export function captainDeliveryStats(data: Pick<AppData, 'orders'>, captainId: ID): CaptainDeliveryStats {
+  return deliveryStats(data.orders, captainId);
 }
 
 export function captainActiveOrder(data: AppData, captainId: ID): DeliveryOrder | undefined {
@@ -24,8 +24,6 @@ export function captainActiveOrder(data: AppData, captainId: ID): DeliveryOrder 
 export function captainEligibility(data: AppData, captain: Captain) {
   return evaluateEligibility(captain, {
     hasActiveDelivery: !!captainActiveOrder(data, captain.id),
-    balance: captainBalance(data, captain.id),
-    walletThreshold: data.demo.walletThreshold,
   });
 }
 

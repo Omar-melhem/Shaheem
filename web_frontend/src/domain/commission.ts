@@ -6,9 +6,12 @@ import type { Money } from './types';
  * (20% = 2000) so no float is involved. Rounding rule (proposed, needs owner approval): round
  * half up to the nearest fils.
  *
- * Lifecycle (owner, 2026-11-25): the rate and amount are locked on the order when a Captain
- * accepts (that reserved amount is a hold, not revenue); the one debit is posted when the order
- * is delivered. Admin may change the global rate; it applies to new acceptances only.
+ * Lifecycle (owner decisions D-A74, 2026-11-20, and 2026-12-02): there is **no commission hold**
+ * at any stage. The rate and amount are snapshotted on the order (the prototype snapshots at
+ * acceptance; the approved snapshot moment differs between sources and is an open question —
+ * docs/decisions/OPEN_QUESTIONS.md) and nothing is reserved from the wallet. The one debit is
+ * posted when the order is delivered. Admin may change the global rate; it only affects later
+ * snapshots, never an order that already has one.
  */
 export const DEFAULT_COMMISSION_BP = 2000;
 export const MAX_COMMISSION_BP = 10_000;

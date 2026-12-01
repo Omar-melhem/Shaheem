@@ -23,7 +23,6 @@ import { ADMIN_ACTOR, SYSTEM_ACTOR, type AppData } from '@/application/data';
 export { ADMIN_ACTOR, SYSTEM_ACTOR, type AppData } from '@/application/data';
 
 export const DEFAULT_DEMO_SETTINGS: DemoSettings = {
-  walletThreshold: jodToFils(2),
   offerTimeoutSec: 60,
   staleAfterSec: 20,
   simSpeedMps: 60,

@@ -28,7 +28,6 @@ import { ACCOUNT_PASSWORD_REQUIRED, USERNAME_INVALID, USERNAME_TAKEN, canonicalU
 import { DEMO_ADMIN, isUsernameTaken } from './accountIdentity';
 import { CUSTOMER_PHONE_ERROR, PHONE_ERROR, isValidOptionalPhone, isValidPhone, normalizePhone } from '@/domain/phone';
 import {
-  CANCELLABLE_STATUSES,
   CAPTAIN_NEXT_STATUS,
   ORDER_STATUS_LABEL,
   isActiveDelivery,
@@ -40,15 +39,16 @@ import { ORDER_TOTAL_ERROR, isValidOrderTotal } from '@/domain/orderTotal';
 import { resolveZoneFee } from './queries';
 import { isUnchangedLegacyLocation, pickupAddressLabel, pickupLocationError } from './merchantLocation';
 import { previewPricingCopy, type PricingCopyMode } from './pricingCopy';
-import { captainActiveOrder, captainBalance, captainEligibility, captainHeldCommission, eligibleCaptains } from './captainQueries';
+import { captainActiveOrder, captainBalance, captainDeliveryStats, captainEligibility, eligibleCaptains } from './captainQueries';
 import { pushAlert, transition, uid, withdrawPendingOffers } from './orderMutations';
 import { afterOfferResolved, startPublicDispatch } from './dispatchRounds';
 import { done, fail, ok, type Failure, type Result } from './result';
-import { lockCommission, rechargeCaptainWallet, settleDeliveredCommission, updateCommissionRate } from './walletLedger';
+import { snapshotCommission, rechargeCaptainWallet, settleDeliveredCommission, updateCommissionRate } from './walletLedger';
+import { adminCancellationError, merchantCancellationError } from '@/domain/cancellation';
 import { resetAccountPassword, type PasswordResetTarget } from './accountAdmin';
 import { reportIdleLocations } from './locationReports';
 
-export { captainActiveOrder, captainBalance, captainEligibility, captainHeldCommission, eligibleCaptains };
+export { captainActiveOrder, captainBalance, captainDeliveryStats, captainEligibility, eligibleCaptains };
 export type { PasswordResetTarget };
 
 // Application layer: use cases operating on shared state. In the prototype this
@@ -65,6 +65,10 @@ const merchantActor = (m: Merchant): ActorRef => ({ role: 'merchant', id: m.id, 
 export interface CreateOrderInput {
   /** Optional; when supplied it must be exactly 10 digits (CR v1.3 §8.4). */
   customerPhone?: string;
+  /** Optional customer name (owner 2026-12-02). Blank is stored as absent, never a placeholder. */
+  customerName?: string;
+  /** Optional delivery notes for the customer leg (not pickup instructions). Blank = absent. */
+  deliveryNotes?: string;
   /** Required delivery area chosen from the list. The fee comes from Merchant + this area. */
   areaId: ID;
   /** Optional exact customer pin; it must lie inside the area and never affects the fee. */
@@ -148,6 +152,21 @@ function zoneParent(data: AppData, input: ZoneInput): { parent: ServiceArea | nu
   return { parent };
 }
 
+/**
+ * One cancellation path for Merchant and Admin: withdraws open offers, ends an unstarted scheduled
+ * commitment, records who cancelled and why. There is no hold to release and no automatic fine or
+ * debit — an undelivered order never had a wallet effect. The Captain (if any) is freed because a
+ * cancelled order is no longer an active delivery; `captainId` stays as history.
+ */
+function cancelInDraft(d: AppData, order: DeliveryOrder, actor: ActorRef, by: 'merchant' | 'admin', now: number, note: string) {
+  withdrawPendingOffers(d, order.id, now);
+  if (order.scheduledCommitment && !order.scheduledCommitment.activatedAt && !order.scheduledCommitment.endedAt) order.scheduledCommitment.endedAt = now;
+  order.cancelledAt = now;
+  order.cancelledBy = by;
+  transition(order, 'cancelled', actor, now, note);
+  pushAlert(d, 'cancelled', `تم إلغاء الطلب ${order.reference}${by === 'merchant' ? ' من التاجر' : ''}`, now, order.id);
+}
+
 interface Actions {
   resetDemo: () => void;
   authenticate: (username: string, password: string) => Result<Session>;
@@ -184,11 +203,19 @@ interface Actions {
   setPublicBroadcast: (enabled: boolean) => Result;
   dispatchPublic: (orderId: ID) => Result;
   assignPrivate: (orderId: ID, captainId: ID) => Result;
+  /** Admin cancellation across stages (owner 2026-12-02); a delivered order is refused (settlement open). */
   cancelOrder: (orderId: ID, reason: string) => Result;
+  /** Merchant cancels its own order only before the Captain's first arrival at the shop. */
+  merchantCancelOrder: (merchantId: ID, orderId: ID, reason: string) => Result;
+  /** Admin confirms a scheduled order's future commitment for one Captain (no Captain acceptance step). */
+  confirmScheduledCommitment: (orderId: ID, captainId: ID) => Result;
+  /** Captain starts a confirmed scheduled commitment → one active delivery in `heading_to_pickup`. */
+  startScheduledPickup: (orderId: ID, captainId: ID) => Result;
 
   setCaptainAvailability: (captainId: ID, available: boolean) => Result;
   acceptOffer: (offerId: ID, captainId: ID) => Result;
-  rejectOffer: (offerId: ID, captainId: ID) => Result;
+  /** «وصلت للمتجر»: records the first arrival time once; repeating it returns the same result. */
+  arriveAtPickup: (orderId: ID, captainId: ID) => Result<{ arrivedAt: number; repeated: boolean }>;
   advanceDelivery: (orderId: ID, captainId: ID) => Result<OrderStatus>;
 
   saveSupportContact: (contact: Omit<SupportContact, 'id' | 'order'> & { id?: ID }) => Result;
@@ -370,11 +397,17 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             return done;
           }),
         rateCaptain: (id, rating, notes) =>
-          run((d) => {
+          run((d, now) => {
             const c = d.captains.find((x) => x.id === id);
             if (!c) return fail('الكابتن غير موجود');
+            if (rating !== undefined && !(Number.isFinite(rating) && rating >= 0 && rating <= 5)) return fail('التقييم يجب أن يكون بين 0 و5');
+            const previous = c.rating;
             c.rating = rating;
             c.adminNotes = notes.trim() || undefined;
+            // Audit only the rating value (before/after, actor, time) — notes stay internal and are never copied.
+            if (previous !== rating) {
+              d.adminAudit.unshift({ id: uid('au'), kind: 'captain_rating', targetId: c.id, targetName: c.fullName, previous, next: rating, actor: ADMIN_ACTOR, at: now });
+            }
             return done;
           }),
 
@@ -606,6 +639,8 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
               merchantId,
               pickup: { position: m.pickup, address: m.address },
               customerPhone: input.customerPhone?.trim() ? normalizePhone(input.customerPhone) : undefined,
+              customerName: input.customerName?.trim() || undefined,
+              deliveryInstructions: input.deliveryNotes?.trim() || undefined,
               destination: {
                 label: pin ? input.placeName?.trim() || PINNED_LOCATION_LABEL : `منطقة ${zone.name}`,
                 address: `${zone.name}، ${cityName(zone.cityId)}`,
@@ -666,8 +701,10 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             const captain = d.captains.find((c) => c.id === captainId);
             if (!order || !captain) return fail('الطلب أو الكابتن غير موجود');
             if (!isInQueue(order.status)) return fail(`لا يمكن إسناد طلب حالته "${ORDER_STATUS_LABEL[order.status]}"`);
+            // Scheduled orders get an Admin-confirmed commitment instead: no second acceptance by the Captain.
+            if (!isAutoDispatchEligible(order)) return fail('الطلب المؤجل يُثبَّت بالتزام من الإدارة — استخدم «تأكيد الالتزام»');
             const elig = captainEligibility(d, captain);
-            if (!elig.eligible) return fail(`الكابتن غير مؤهل: ${describeReasons(elig.reasons, d.demo.walletThreshold)}`);
+            if (!elig.eligible) return fail(`الكابتن غير مؤهل: ${describeReasons(elig.reasons)}`);
             order.dispatchRound += 1;
             order.dispatchMode = 'private';
             order.queueReason = undefined;
@@ -691,10 +728,66 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
           run((d, now) => {
             const order = d.orders.find((o) => o.id === orderId);
             if (!order) return fail('الطلب غير موجود');
-            if (!CANCELLABLE_STATUSES.includes(order.status)) return fail('الإلغاء متاح قبل قبول الكابتن فقط في هذا النموذج');
-            withdrawPendingOffers(d, orderId, now);
-            transition(order, 'cancelled', ADMIN_ACTOR, now, reason.trim() || 'إلغاء من الإدارة');
-            pushAlert(d, 'cancelled', `تم إلغاء الطلب ${order.reference}`, now, orderId);
+            const refusal = adminCancellationError(order);
+            if (refusal) return fail(refusal, { code: 'not_cancellable' });
+            cancelInDraft(d, order, ADMIN_ACTOR, 'admin', now, reason.trim() || 'إلغاء من الإدارة');
+            return done;
+          }),
+
+        merchantCancelOrder: (merchantId, orderId, reason) =>
+          run((d, now) => {
+            const m = d.merchants.find((x) => x.id === merchantId);
+            const order = d.orders.find((o) => o.id === orderId);
+            // Ownership first: a Merchant only ever sees and cancels its own branch's orders.
+            if (!m || !order || order.merchantId !== merchantId) return fail('الطلب غير موجود');
+            const refusal = merchantCancellationError(order);
+            if (refusal) return fail(refusal, { code: 'not_cancellable' });
+            cancelInDraft(d, order, merchantActor(m), 'merchant', now, reason.trim() || 'إلغاء من التاجر');
+            return done;
+          }),
+
+        // Scheduled orders (owner 2026-12-02): Admin coordinates on WhatsApp outside the system, then
+        // confirms one Captain's future commitment. It is not an active delivery and creates no offer.
+        confirmScheduledCommitment: (orderId, captainId) =>
+          run((d, now) => {
+            const order = d.orders.find((o) => o.id === orderId);
+            const captain = d.captains.find((c) => c.id === captainId);
+            if (!order || !captain) return fail('الطلب أو الكابتن غير موجود');
+            if (isAutoDispatchEligible(order)) return fail('تأكيد الالتزام خاص بالطلبات المؤجلة');
+            if (!isInQueue(order.status)) return fail(`لا يمكن تأكيد التزام لطلب حالته "${ORDER_STATUS_LABEL[order.status]}"`);
+            if (captain.status !== 'active') return fail('حساب الكابتن غير مفعّل');
+            const current = order.scheduledCommitment;
+            if (current && !current.endedAt && !current.activatedAt && current.captainId === captainId) return fail('الالتزام مؤكد لهذا الكابتن مسبقاً');
+            if (current && !current.endedAt && !current.activatedAt) current.endedAt = now; // replaced, kept in history below
+            order.scheduledCommitment = { captainId, confirmedAt: now, confirmedBy: ADMIN_ACTOR.name };
+            order.queueReason = undefined;
+            // Prototype keeps the previously approved scheduled snapshot moment (Admin confirmation); open question.
+            snapshotCommission(d, order);
+            order.history.push({ from: order.status, to: order.status, actor: ADMIN_ACTOR, at: now, note: `تأكيد التزام مؤجل للكابتن ${captain.fullName}` });
+            order.updatedAt = now;
+            return done;
+          }),
+
+        startScheduledPickup: (orderId, captainId) =>
+          run((d, now) => {
+            const order = d.orders.find((o) => o.id === orderId);
+            const captain = d.captains.find((c) => c.id === captainId);
+            if (!order || !captain) return fail('الطلب غير موجود');
+            const commitment = order.scheduledCommitment;
+            if (!commitment || commitment.captainId !== captainId || commitment.endedAt) return fail('لا يوجد التزام مؤكد لك على هذا الطلب');
+            if (commitment.activatedAt) {
+              // Idempotent repeat: the same Captain already started it.
+              return order.captainId === captainId ? done : fail('لم يعد هذا الالتزام متاحاً');
+            }
+            if (!isInQueue(order.status)) return fail(`لا يمكن بدء طلب حالته "${ORDER_STATUS_LABEL[order.status]}"`);
+            if (captain.status !== 'active') return fail('الحساب غير مفعّل — تواصل مع إدارة شهم');
+            // One active delivery per Captain, checked at the moment of starting (not at confirmation).
+            if (captainActiveOrder(d, captainId)) return fail('لديك توصيل نشط — أكمله قبل بدء طلب آخر', { code: 'busy' });
+            commitment.activatedAt = now;
+            order.captainId = captainId;
+            order.dispatchMode = 'private';
+            transition(order, 'heading_to_pickup', captainActor(captain), now, 'بدء الذهاب للاستلام (التزام مؤجل)');
+            if (captain.lastLocation) captain.lastLocation = { ...captain.lastLocation, recordedAt: now, source: 'trip_simulated', activeOrderId: order.id };
             return done;
           }),
 
@@ -732,12 +825,12 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
               return fail('تم إسناد هذا الطلب لكابتن آخر');
             }
             const elig = captainEligibility(d, captain);
-            if (!elig.eligible) return fail(`لا يمكن القبول: ${describeReasons(elig.reasons, d.demo.walletThreshold)}`);
+            if (!elig.eligible) return fail(`لا يمكن القبول: ${describeReasons(elig.reasons)}`);
             offer.status = 'accepted';
             offer.respondedAt = now;
             withdrawPendingOffers(d, order.id, now, offer.id);
             order.captainId = captainId;
-            lockCommission(d, order); // the hold: rate and amount fixed now, debited once on delivery
+            snapshotCommission(d, order); // snapshot only, no hold: nothing is reserved; debited once on delivery
             transition(order, 'accepted', captainActor(captain), now);
             // Trip-start event for tracking is open; the demo starts at acceptance.
             if (captain.lastLocation) {
@@ -747,20 +840,19 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             return done;
           }),
 
-        rejectOffer: (offerId, captainId) =>
+        arriveAtPickup: (orderId, captainId) =>
           run((d, now) => {
-            const offer = d.offers.find((o) => o.id === offerId);
-            if (!offer || offer.captainId !== captainId) return fail('العرض غير متاح لهذا الكابتن');
-            if (offer.status !== 'pending') return fail('لم يعد هذا العرض متاحاً');
-            offer.status = 'rejected';
-            offer.respondedAt = now;
-            const order = d.orders.find((o) => o.id === offer.orderId);
+            const order = d.orders.find((o) => o.id === orderId);
             const captain = d.captains.find((c) => c.id === captainId);
-            if (order && offer.mode === 'public') {
-              order.history.push({ from: order.status, to: order.status, actor: captainActor(captain!), at: now, note: 'رفض الكابتن العرض' });
-            }
-            afterOfferResolved(d, offer.orderId, now, 'rejected');
-            return done;
+            if (!order || !captain) return fail('الطلب غير موجود');
+            if (order.captainId !== captainId) return fail('هذا الطلب غير مسند إليك');
+            // Idempotent: a repeated press returns the first arrival time and changes nothing.
+            if (order.pickupArrivedAt !== undefined) return ok<{ arrivedAt: number; repeated: boolean }>({ arrivedAt: order.pickupArrivedAt, repeated: true });
+            if (order.status !== 'heading_to_pickup') return fail(order.status === 'cancelled' ? 'تم إلغاء هذا الطلب' : `لا يمكن تسجيل الوصول لطلب حالته "${ORDER_STATUS_LABEL[order.status]}"`);
+            order.pickupArrivedAt = now;
+            order.updatedAt = now;
+            order.history.push({ from: order.status, to: order.status, actor: captainActor(captain), at: now, note: 'وصل الكابتن إلى المتجر' });
+            return ok({ arrivedAt: now, repeated: false });
           }),
 
         advanceDelivery: (orderId, captainId) =>
@@ -770,8 +862,11 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             if (!order || !captain) return fail('الطلب غير موجود');
             if (order.captainId !== captainId) return fail('هذا الطلب غير مسند إليك');
             if (order.status === 'delivered') return fail('تم تأكيد التسليم مسبقاً');
+            if (order.status === 'cancelled') return fail('تم إلغاء هذا الطلب');
             const next = CAPTAIN_NEXT_STATUS[order.status];
             if (!next) return fail(`لا يمكن تحديث طلب حالته "${ORDER_STATUS_LABEL[order.status]}"`);
+            // «تم الاستلام» requires the separate «وصلت للمتجر» step first (no PIN, no GPS proximity).
+            if (next === 'picked_up' && order.pickupArrivedAt === undefined) return fail('سجّل «وصلت للمتجر» أولاً', { code: 'arrival_required' });
             transition(order, next, captainActor(captain), now);
             if (next === 'delivered') {
               order.deliveredAt = now;

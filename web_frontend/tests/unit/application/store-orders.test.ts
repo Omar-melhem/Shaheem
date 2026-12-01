@@ -10,6 +10,7 @@ const immediateOrder = (s: ReturnType<typeof newStore>) =>
   valueOf(s.state().createOrder('m-sanabel', { customerPhone: PHONE, areaId: 'a-khalda' })).id;
 const order = (s: ReturnType<typeof newStore>, id: string) => s.state().orders.find((o) => o.id === id)!;
 const offersOf = (s: ReturnType<typeof newStore>, id: string) => s.state().offers.filter((o) => o.orderId === id);
+const s_state = () => newStore().state() as unknown as Record<string, unknown>;
 
 describe('createOrder validation', () => {
   it('rejects unknown and inactive merchants', () => {
@@ -124,7 +125,7 @@ describe('broadcast switch, publish, private assignment, cancel', () => {
     expect(failureOf(s.state().assignPrivate(id, 'c-mohammad'))).toContain('لا يمكن إسناد طلب');
   });
 
-  it('cancel works only before acceptance and withdraws offers', () => {
+  it('Admin cancel withdraws offers; a delivered order is refused (owner 2026-12-02)', () => {
     const s = newStore();
     const id = immediateOrder(s);
     expect(failureOf(s.state().cancelOrder('o-nobody', ''))).toBe('الطلب غير موجود');
@@ -132,8 +133,8 @@ describe('broadcast switch, publish, private assignment, cancel', () => {
     expect(order(s, id).status).toBe('cancelled');
     expect(order(s, id).history.slice(-1)[0]?.note).toBe('إلغاء من الإدارة');
     expect(offersOf(s, id).every((o) => o.status !== 'pending')).toBe(true);
-    const active = s.state().orders.find((o) => o.status === 'on_the_way')!;
-    expect(failureOf(s.state().cancelOrder(active.id, 'x'))).toContain('قبل قبول الكابتن');
+    const delivered = s.state().orders.find((o) => o.status === 'delivered')!;
+    expect(failureOf(s.state().cancelOrder(delivered.id, 'x'))).toContain('غير محسوم');
   });
 });
 
@@ -184,23 +185,8 @@ describe('captain actions', () => {
     expect(failureOf(s.state().acceptOffer(offer.id, offer.captainId))).toBe('انتهت مهلة العرض');
   });
 
-  it('rejecting a public offer notes it in the history', () => {
-    const s = newStore();
-    const id = immediateOrder(s);
-    const offer = offersOf(s, id)[0];
-    expect(failureOf(s.state().rejectOffer(offer.id, 'c-nobody'))).toBe('العرض غير متاح لهذا الكابتن');
-    valueOf(s.state().rejectOffer(offer.id, offer.captainId));
-    expect(order(s, id).history.slice(-1)[0]?.note).toBe('رفض الكابتن العرض');
-    expect(failureOf(s.state().rejectOffer(offer.id, offer.captainId))).toBe('لم يعد هذا العرض متاحاً');
-  });
-
-  it('a rejected private offer returns the order to the Admin queue', () => {
-    const s = newStore();
-    valueOf(s.state().setPublicBroadcast(false));
-    const id = immediateOrder(s);
-    valueOf(s.state().assignPrivate(id, 'c-ahmad'));
-    valueOf(s.state().rejectOffer(offersOf(s, id)[0].id, 'c-ahmad'));
-    expect(order(s, id)).toMatchObject({ status: 'pending_dispatch', queueReason: 'رفض الكابتن العرض الخاص' });
+  it('Captains have no reject/decline action at all (owner 2026-12-02)', () => {
+    expect('rejectOffer' in s_state()).toBe(false);
   });
 
   it('only the assigned captain advances the delivery, one stage at a time, to delivered', () => {
@@ -211,8 +197,12 @@ describe('captain actions', () => {
     expect(failureOf(s.state().advanceDelivery('o-nobody', offer.captainId))).toBe('الطلب غير موجود');
     const other = s.state().captains.find((c) => c.id !== offer.captainId && c.status === 'active')!;
     expect(failureOf(s.state().advanceDelivery(id, other.id))).toBe('هذا الطلب غير مسند إليك');
-    const stages = [1, 2, 3, 4].map(() => valueOf(s.state().advanceDelivery(id, offer.captainId)));
-    expect(stages).toEqual(['heading_to_pickup', 'picked_up', 'on_the_way', 'delivered']);
+    expect(valueOf(s.state().advanceDelivery(id, offer.captainId))).toBe('heading_to_pickup');
+    // «تم الاستلام» needs the separate «وصلت للمتجر» step first (no PIN).
+    expect(failureOf(s.state().advanceDelivery(id, offer.captainId))).toBe('سجّل «وصلت للمتجر» أولاً');
+    valueOf(s.state().arriveAtPickup(id, offer.captainId));
+    const stages = [1, 2, 3].map(() => valueOf(s.state().advanceDelivery(id, offer.captainId)));
+    expect(stages).toEqual(['picked_up', 'on_the_way', 'delivered']);
     expect(order(s, id).deliveredAt).toBeTypeOf('number');
     expect(s.state().captains.find((c) => c.id === offer.captainId)?.lastLocation?.activeOrderId).toBeUndefined();
     expect(failureOf(s.state().advanceDelivery(id, offer.captainId))).toBe('تم تأكيد التسليم مسبقاً');

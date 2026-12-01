@@ -41,10 +41,11 @@ export const ACTIVE_DELIVERY_STATUSES: OrderStatus[] = ['accepted', 'heading_to_
 
 export const FINAL_STATUSES: OrderStatus[] = ['delivered', 'cancelled'];
 
-/** Pre-acceptance states where the demo lets Admin cancel. Real policy is open (O-029). */
-export const CANCELLABLE_STATUSES: OrderStatus[] = [...QUEUE_STATUSES, ...OFFERING_STATUSES];
-
-/** Captain-driven delivery stages, all mandatory in the prototype (O-034 open). */
+/**
+ * Captain-driven delivery stages, all mandatory (owner 2026-12-02): heading to pickup → «وصلت للمتجر»
+ * (a recorded field, not a status) → «تم الاستلام» → «بدء التوصيل» (kept as its own step) → «تم التسليم».
+ * There is no pickup PIN. Cancellation rules live in `domain/cancellation.ts`.
+ */
 export const CAPTAIN_NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
   accepted: 'heading_to_pickup',
   heading_to_pickup: 'picked_up',
@@ -53,10 +54,10 @@ export const CAPTAIN_NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
 };
 
 export const CAPTAIN_NEXT_ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
-  accepted: 'بدء التوجه إلى التاجر',
-  heading_to_pickup: 'تأكيد الاستلام من التاجر',
-  picked_up: 'بدء التوجه إلى العميل',
-  on_the_way: 'تأكيد التسليم',
+  accepted: 'الذهاب للاستلام',
+  heading_to_pickup: 'تم الاستلام',
+  picked_up: 'بدء التوصيل',
+  on_the_way: 'تم التسليم',
 };
 
 export const DELIVERY_STAGES: OrderStatus[] = ['accepted', 'heading_to_pickup', 'picked_up', 'on_the_way', 'delivered'];
@@ -65,7 +66,6 @@ export const DELIVERY_STAGES: OrderStatus[] = ['accepted', 'heading_to_pickup', 
 export const SCHEDULED_STATUS_LABEL: Partial<Record<OrderStatus, string>> = {
   pending_dispatch: 'بانتظار تنسيق الإدارة',
   dispatch_expired: 'بانتظار تنسيق الإدارة',
-  offered_privately: 'بانتظار قبول الكابتن',
 };
 
 /**

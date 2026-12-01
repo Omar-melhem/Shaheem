@@ -1,17 +1,21 @@
 import { useState } from 'react';
 import { useAppStore } from '@/app/state';
-import type { DeliveryOrder } from '@/domain/types';
-import { Button, Dialog, Field, OpenDecision, Textarea } from '@/shared/components/ui';
+import type { DeliveryOrder, ID } from '@/domain/types';
+import { Button, Dialog, Field, Textarea } from '@/shared/components/ui';
 import { reportResult } from '@/shared/components/toast';
 
 /**
- * Admin cancellation with confirmation. The store enforces the existing policy
- * (pre-acceptance states only, no financial effect — O-029 open); the reason is optional.
+ * Cancellation with confirmation, for Admin (default) or for the Merchant that owns the order
+ * (`merchantId`). The store enforces the approved rights (owner 2026-12-02): the Merchant only
+ * before the Captain's first arrival at the shop; Admin at any stage except a delivered order.
+ * Cancelling never moves money (there is no hold and nothing is debited before delivery).
  */
-export function CancelOrderDialog({ order, onClose }: { order: DeliveryOrder | null; onClose: () => void }) {
+export function CancelOrderDialog({ order, merchantId, onClose }: { order: DeliveryOrder | null; merchantId?: ID; onClose: () => void }) {
   const cancelOrder = useAppStore((s) => s.cancelOrder);
+  const merchantCancelOrder = useAppStore((s) => s.merchantCancelOrder);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const asMerchant = merchantId !== undefined;
 
   const close = () => {
     setReason('');
@@ -20,7 +24,8 @@ export function CancelOrderDialog({ order, onClose }: { order: DeliveryOrder | n
   const confirm = () => {
     if (!order || submitting) return; // no double submission
     setSubmitting(true);
-    const ok = reportResult(cancelOrder(order.id, reason), `تم إلغاء الطلب ${order.reference}`);
+    const result = asMerchant ? merchantCancelOrder(merchantId, order.id, reason) : cancelOrder(order.id, reason);
+    const ok = reportResult(result, `تم إلغاء الطلب ${order.reference}`);
     setSubmitting(false);
     if (ok) close();
   };
@@ -44,9 +49,13 @@ export function CancelOrderDialog({ order, onClose }: { order: DeliveryOrder | n
     >
       <div className="space-y-3">
         <Field label="سبب الإلغاء" optional>
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: طلب التاجر الإلغاء هاتفياً" />
+          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={asMerchant ? 'مثال: ألغى العميل الطلب' : 'مثال: طلب التاجر الإلغاء هاتفياً'} />
         </Field>
-        <OpenDecision id="O-029">سياسة الإلغاء غير معتمدة. يتيح هذا النموذج الإلغاء من الإدارة قبل قبول الكابتن فقط، ودون أي أثر مالي.</OpenDecision>
+        <p className="text-xs text-ink-muted">
+          {asMerchant
+            ? 'يمكنك إلغاء الطلب قبل وصول الكابتن إلى المتجر فقط. لا يترتب على الإلغاء أي رسوم.'
+            : 'الإلغاء متاح للإدارة في كل مراحل الطلب عدا الطلب المُسلَّم. لا يترتب عليه خصم أو غرامة تلقائية.'}
+        </p>
       </div>
     </Dialog>
   );

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PHONE_ERROR } from '@/domain/phone';
 import { PICKUP_REQUIRED } from '@/application/merchantLocation';
 import { captainInput, failureOf, memoryRepository, merchantInput, newStore, valueOf } from './storeHarness';
-import { TOPUP_AMOUNT_ERROR, TOPUP_LIMIT_ERROR } from '@/domain/wallet';
+import { RECHARGE_AMOUNT_ERROR, RECHARGE_LIMIT_ERROR } from '@/domain/wallet';
 import { ACCOUNT_PASSWORD_REQUIRED, USERNAME_INVALID, USERNAME_TAKEN } from '@/domain/account';
 import { duplicateUsernames } from '@/application/accountIdentity';
 
@@ -116,14 +116,14 @@ describe('captains', () => {
 });
 
 describe('wallet top-up (demo ledger)', () => {
-  it('validates captain, operation and amount (0, negative, fractional fils, over 5 JOD)', () => {
+  it('validates captain, operation and amount (0, negative, fractional fils, resulting balance over 5 JOD)', () => {
     const { state } = newStore();
     expect(failureOf(state().rechargeWallet('c-nobody', 1_000, 'op-1'))).toBe('الكابتن غير موجود');
     expect(failureOf(state().rechargeWallet('c-ahmad', 1_000, ' '))).toBe('تعذّر تسجيل العملية، أعد المحاولة');
-    expect(failureOf(state().rechargeWallet('c-ahmad', 0, 'op-2'))).toBe(TOPUP_AMOUNT_ERROR);
-    expect(failureOf(state().rechargeWallet('c-ahmad', -500, 'op-3'))).toBe(TOPUP_AMOUNT_ERROR);
-    expect(failureOf(state().rechargeWallet('c-ahmad', 1.5, 'op-4'))).toBe(TOPUP_AMOUNT_ERROR);
-    expect(failureOf(state().rechargeWallet('c-ahmad', 5_001, 'op-5'))).toBe(TOPUP_LIMIT_ERROR);
+    expect(failureOf(state().rechargeWallet('c-ahmad', 0, 'op-2'))).toBe(RECHARGE_AMOUNT_ERROR);
+    expect(failureOf(state().rechargeWallet('c-ahmad', -500, 'op-3'))).toBe(RECHARGE_AMOUNT_ERROR);
+    expect(failureOf(state().rechargeWallet('c-ahmad', 1.5, 'op-4'))).toBe(RECHARGE_AMOUNT_ERROR);
+    expect(failureOf(state().rechargeWallet('c-ahmad', 5_001, 'op-5'))).toBe(RECHARGE_LIMIT_ERROR);
   });
 
   it('exactly 5.000 JOD is accepted and recorded with its key, actor and no typed reason', () => {

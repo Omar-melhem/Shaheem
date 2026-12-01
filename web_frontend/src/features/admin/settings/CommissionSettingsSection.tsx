@@ -17,7 +17,6 @@ const AUDIT_PREVIEW = 5;
  */
 export function CommissionSettingsSection() {
   const bp = useAppStore((s) => s.settings.commissionBp);
-  const threshold = useAppStore((s) => s.demo.walletThreshold);
   const audit = useAppStore((s) => s.adminAudit);
   const setCommissionRate = useAppStore((s) => s.setCommissionRate);
   const inputId = useId();
@@ -70,11 +69,8 @@ export function CommissionSettingsSection() {
           </ul>
         </div>
       )}
-      <SettingsRow label="الحد الأدنى لرصيد المحفظة" readOnly>
-        {formatMoney(threshold)}
-      </SettingsRow>
       <div className="px-5 py-3">
-        <OpenDecision id="بانتظار الاعتماد">النطاق المسموح الحالي 0–100%، والتقريب لأقرب فلس (النصف للأعلى) مقترح. الحد الأدنى للرصيد (O-020) قيمة تجريبية. الحفظ هنا في المتصفح؛ في الإنتاج يحفظه الخادم مع صلاحيات المدير.</OpenDecision>
+        <OpenDecision id="بانتظار الاعتماد">النطاق المسموح الحالي 0–100%، والتقريب لأقرب فلس (النصف للأعلى) مقترح. لا يوجد حد أدنى معتمد للرصيد للأهلية (قرار مفتوح)، ولا حجز للعمولة. الحفظ هنا في المتصفح؛ في الإنتاج يحفظه الخادم مع صلاحيات المدير.</OpenDecision>
       </div>
 
       <ConfirmDialog

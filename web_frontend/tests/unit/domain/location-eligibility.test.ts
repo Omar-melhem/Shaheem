@@ -38,43 +38,30 @@ describe('locationFreshness (GPS only during an active delivery)', () => {
 });
 
 describe('evaluateEligibility', () => {
-  const ctx = { hasActiveDelivery: false, balance: 5_000, walletThreshold: 1_000 };
+  const ctx = { hasActiveDelivery: false };
 
-  it('accepts an active, available captain with balance and a location', () => {
+  it('accepts an active, available captain with a location', () => {
     expect(evaluateEligibility(makeCaptain(), ctx)).toEqual({ eligible: true, reasons: [] });
   });
 
   it('collects every reason at once, in a stable order', () => {
     const c = makeCaptain({ status: 'inactive', availability: 'offline', lastLocation: undefined });
-    expect(evaluateEligibility(c, { hasActiveDelivery: true, balance: 0, walletThreshold: 1_000 }).reasons).toEqual([
-      'inactive_account',
-      'offline',
-      'busy',
-      'insufficient_wallet',
-      'no_location',
-    ]);
+    expect(evaluateEligibility(c, { hasActiveDelivery: true }).reasons).toEqual(['inactive_account', 'offline', 'busy', 'no_location']);
   });
 
-  it('rejects a balance below the threshold', () => {
-    expect(evaluateEligibility(makeCaptain(), { ...ctx, balance: 999 }).reasons).toEqual(['insufficient_wallet']);
+  // Owner 2026-12-02: no commission hold and no demo 2-JOD threshold; any wallet condition is an open question.
+  it('has no wallet reason at all (the hold and the demo threshold were removed)', () => {
+    expect(Object.keys(INELIGIBILITY_LABEL)).not.toContain('insufficient_wallet');
   });
 
-  it('accepts a balance exactly at the threshold', () => {
-    expect(evaluateEligibility(makeCaptain(), { ...ctx, balance: 1_000 }).eligible).toBe(true);
-  });
-
-  it('rejects a zero balance even with a zero threshold', () => {
-    expect(evaluateEligibility(makeCaptain(), { ...ctx, balance: 0, walletThreshold: 0 }).reasons).toEqual(['insufficient_wallet']);
+  it('an active account is not eligible until the Captain is Available (activation ≠ availability)', () => {
+    expect(evaluateEligibility(makeCaptain({ availability: 'offline' }), ctx).reasons).toEqual(['offline']);
   });
 });
 
 describe('describeReasons', () => {
   it('joins Arabic labels with the Arabic comma', () => {
     expect(describeReasons(['offline', 'busy'])).toBe(`${INELIGIBILITY_LABEL.offline}، ${INELIGIBILITY_LABEL.busy}`);
-  });
-
-  it('adds the demo threshold to the wallet reason when given', () => {
-    expect(describeReasons(['insufficient_wallet'], 1_500)).toBe(`${INELIGIBILITY_LABEL.insufficient_wallet} (الحد التجريبي 1.50 د.أ)`);
   });
 
   it('returns an empty string for no reasons', () => {
