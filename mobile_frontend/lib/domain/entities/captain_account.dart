@@ -3,9 +3,15 @@
 
 /// The captain's rating from an explicit server read model (D-A77).
 ///
-/// The scale is **fixed at 0..[scale] (5 stars)** by owner decision; who
-/// rates captains and how the server aggregates ratings are still open
-/// (D-P37) and nothing here assumes them. The object carries the server's
+/// The scale is **fixed at 0..[scale] (5 stars)** by owner decision. The
+/// source is decided (owner decision 2026-12-02, resolving D-P37): one
+/// **current rating set by the Admin** from the Captains page — not an
+/// average of trips or merchants — shown to the captain as-is. Admin notes
+/// are never part of this read. The model's `ratingsCount`/`average` shape
+/// predates that decision: until the concrete contract exists, an adapter
+/// maps "rated" to a positive count with the Admin value as [average] and
+/// "not rated yet" to a count of 0 (tracked in
+/// `docs/decisions/IMPLEMENTATION_ALIGNMENT.md`). The object carries the server's
 /// values unchanged: it never clamps, rounds or rescales them. Whether
 /// they may be shown is [isValid]; the use case turns an invalid answer
 /// into an "unavailable" outcome instead of displaying it.

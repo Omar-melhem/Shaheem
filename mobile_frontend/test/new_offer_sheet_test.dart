@@ -24,7 +24,6 @@ import 'package:mobile_frontend/domain/repositories/order_offer_repository.dart'
 import 'package:mobile_frontend/domain/use_cases/get_active_order.dart';
 import 'package:mobile_frontend/domain/use_cases/get_captain_location.dart';
 import 'package:mobile_frontend/domain/use_cases/get_declined_offers.dart';
-import 'package:mobile_frontend/domain/use_cases/order_offers.dart';
 import 'package:mobile_frontend/helper/date/date_time_format.dart';
 import 'package:mobile_frontend/helper/money/jod_format.dart';
 import 'package:mobile_frontend/main.dart';
@@ -117,9 +116,6 @@ class FakeOffers implements OrderOfferRepository {
     await _command(offerId, accepted);
     onAccepted?.call(offerId);
   }
-
-  @override
-  Future<void> declineOffer(String offerId) => _command(offerId, declined);
 }
 
 /// History backend whose every read waits for [release], so a test can
@@ -671,31 +667,6 @@ void main() {
       expect(repo.calls, 4);
     });
 
-    test('PendingOffersCubit: onDeclineConfirmed runs only for a confirmed '
-        'decline', () async {
-      final offers = FakeOffers([offer('a'), offer('b'), offer('c')]);
-      var declines = 0;
-      final pending = PendingOffersCubit(
-        GetEligibleOffers(offers),
-        AcceptOrderOffer(offers),
-        DeclineOrderOffer(offers),
-        () => true,
-        onDeclineConfirmed: () => declines++,
-      );
-      addTearDown(pending.close);
-      await pending.load();
-      offers.commandError = const OrderOfferNoLongerAvailableException();
-      await pending.decline('a');
-      expect(declines, 0);
-      offers.commandError = null;
-      await pending.decline('b');
-      expect(declines, 1);
-      await pending.accept('c');
-      // An acceptance never triggers the decline callback.
-      expect(offers.accepted, ['c']);
-      expect(declines, 1);
-    });
-
     testWidgets('a record reads as this captain\'s answer, not a delivery', (
       tester,
     ) async {
@@ -1049,89 +1020,10 @@ void main() {
       });
     }
 
-    testWidgets('the sheet has no decline; a decline through the kept domain '
-        'command closes it, the captain stays put, no history row is '
-        'invented', (tester) async {
-      await launch(tester);
-      await tapTab(tester, MainNavDestination.wallet);
-      await arrive(tester, offer('n1'));
-      expect(
-        find.descendant(of: sheet, matching: find.byType(AppButton)),
-        findsOneWidget,
-      );
-      expect(find.text('رفض الطلب'), findsNothing);
-      await cubit(tester).decline('n1');
-      await tester.pumpAndSettle();
-      expect(offers.declined, ['n1']);
-      expect(offers.accepted, isEmpty);
-      expect(sheet, findsNothing);
-      expect(branch(tester), MainNavDestination.wallet.index);
-      expect(orders.calls, 0);
-      await tapTab(tester, MainNavDestination.orderHistory);
-      expect(find.text(l10n.declinedOffersNotConfigured), findsOneWidget);
-      expect(find.byType(DeclinedOfferTile), findsNothing);
-    });
-
     // Task 38: a server-confirmed decline (now only through the kept
     // domain command; the sheet has no decline button) while the Order
     // History tab is visible re-reads the history at once; nothing else
     // does.
-    testWidgets('decline confirmed while Order History is visible: one '
-        're-read, the new record first, no navigation or tab switch', (
-      tester,
-    ) async {
-      final old = DeclinedOfferRecord(
-        offerId: 'd1',
-        merchantName: 'مطعم d1',
-        declinedAt: DateTime.utc(2026, 11, 15, 7),
-      );
-      final history = FakeHistory(records: [old]);
-      await launch(tester, history: history);
-      await tapTab(tester, MainNavDestination.orderHistory);
-      expect(find.byType(DeclinedOfferTile), findsOneWidget);
-      final callsBefore = history.calls;
-
-      // «لاحقاً»: no answer, so no re-read and no row.
-      await arrive(tester, offer('n0'));
-      await tester.tap(find.text(l10n.offerLater));
-      await tester.pumpAndSettle();
-      expect(history.calls, callsBefore);
-
-      // An unconfirmed decline: the sheet stays with the reason, the
-      // history is not read; then it is closed without an answer.
-      offers.commandError = const OrderOfferNetworkUnavailableException();
-      await arrive(tester, offer('n1'));
-      await cubit(tester).decline('n1');
-      await tester.pumpAndSettle();
-      expect(sheet, findsOneWidget);
-      expect(find.text(l10n.offerUnconfirmed), findsOneWidget);
-      await tester.tap(find.text(l10n.offerLater));
-      await tester.pumpAndSettle();
-      expect(history.calls, callsBefore);
-      expect(find.byType(DeclinedOfferTile), findsOneWidget);
-
-      // Confirmed: the server now records it, and the open tab shows it.
-      offers.commandError = null;
-      await arrive(tester, offer('n2'));
-      history.records = [
-        old,
-        DeclinedOfferRecord(
-          offerId: 'n2',
-          merchantName: 'مطعم n2',
-          declinedAt: DateTime.utc(2026, 11, 15, 9),
-        ),
-      ];
-      await cubit(tester).decline('n2');
-      await tester.pumpAndSettle();
-      expect(sheet, findsNothing);
-      expect(history.calls, callsBefore + 1);
-      expect(branch(tester), MainNavDestination.orderHistory.index);
-      final tiles = tester
-          .widgetList<DeclinedOfferTile>(find.byType(DeclinedOfferTile))
-          .map((t) => t.record.offerId);
-      expect(tiles, ['n2', 'd1']);
-      expect(orders.calls, 0);
-    });
 
     testWidgets('a confirmed accept never re-reads the declined history', (
       tester,

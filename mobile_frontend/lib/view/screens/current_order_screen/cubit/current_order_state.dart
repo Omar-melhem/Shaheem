@@ -4,7 +4,12 @@ part of 'current_order_cubit.dart';
 enum CurrentOrderFailureKind { noInternet, serviceUnavailable, unexpected }
 
 /// The workflow commands the Current Order page can send (D-A81).
-enum OrderWorkflowAction { confirmPickup, startDelivery, completeDelivery }
+enum OrderWorkflowAction {
+  arriveAtPickup,
+  confirmPickup,
+  startDelivery,
+  completeDelivery,
+}
 
 /// Why the last command did not (knowingly) succeed. Each one has its own
 /// message; none of them advances the stage.

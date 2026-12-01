@@ -90,9 +90,6 @@ class _Repo
   Future<void> acceptOffer(String offerId) => _run(() {});
 
   @override
-  Future<void> declineOffer(String offerId) => _run(() {});
-
-  @override
   Future<List<DeclinedOfferRecord>> getDeclinedOffers() => _run(() => []);
 
   @override
@@ -173,7 +170,6 @@ void main() {
   group('commands: timeout = unknown outcome', () {
     for (final (name, send) in [
       ('accept', (_Repo r) => AcceptOrderOffer(r, timeout: _short)('o1')),
-      ('decline', (_Repo r) => DeclineOrderOffer(r, timeout: _short)('o1')),
     ]) {
       test('$name: timeout is unconfirmed, not success or rejection', () async {
         repo.mode = const _Hang();

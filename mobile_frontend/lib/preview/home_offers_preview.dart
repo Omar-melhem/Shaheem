@@ -83,9 +83,6 @@ class _PreviewOfferRepository implements OrderOfferRepository {
   @override
   Future<void> acceptOffer(String offerId) => _notSent();
 
-  @override
-  Future<void> declineOffer(String offerId) => _notSent();
-
   static Future<void> _notSent() async {
     await Future<void>.delayed(const Duration(milliseconds: 700));
     throw const OrderOfferBackendNotConfiguredException();
@@ -114,7 +111,6 @@ class _HomeOffersPreviewAppState extends State<HomeOffersPreviewApp> {
   late final _offers = PendingOffersCubit(
     const GetEligibleOffers(_PreviewOfferRepository()),
     const AcceptOrderOffer(_PreviewOfferRepository()),
-    const DeclineOrderOffer(_PreviewOfferRepository()),
     () => true,
   );
 

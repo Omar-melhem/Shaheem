@@ -26,7 +26,8 @@ part 'current_order_state.dart';
 /// last command feedback only while the order, assignment and stage are
 /// unchanged; any change drops it.
 ///
-/// **Commands** ([confirmPickup], [startDelivery], [completeDelivery]) are
+/// **Commands** ([arriveAtPickup], [confirmPickup], [startDelivery],
+/// [completeDelivery]) are
 /// offered only for the stage the server reported, one at a time. The
 /// stage changes only from the server's confirmed answer — never from a
 /// tap, a timeout, opening Maps or elapsed time. Each attempt carries an
@@ -47,6 +48,7 @@ class CurrentOrderCubit extends Cubit<CurrentOrderState> {
   CurrentOrderCubit(
     this._getActiveOrder,
     this._getCaptainLocation, {
+    this._arriveAtPickup,
     this._confirmPickup,
     this._startDelivery,
     this._completeDelivery,
@@ -60,6 +62,7 @@ class CurrentOrderCubit extends Cubit<CurrentOrderState> {
 
   // Null when not wired (tests of reads only): commands then report "not
   // configured" and send nothing.
+  final ArriveAtPickup? _arriveAtPickup;
   final ConfirmPickup? _confirmPickup;
   final StartDelivery? _startDelivery;
   final CompleteDelivery? _completeDelivery;
@@ -292,11 +295,35 @@ class CurrentOrderCubit extends Cubit<CurrentOrderState> {
     return key;
   }
 
-  /// Confirms the pickup («تم الاستلام», D-A81) on the pickup leg. No
-  /// verification code is asked for or sent. The stage becomes `picked_up`
-  /// only from the server's confirmed answer; an unconfirmed attempt keeps
-  /// its operation key and blocks the action until reconciled.
+  /// Records «وصلت للمتجر» (owner decision 2026-12-02) on the pickup leg,
+  /// only before the server has recorded an arrival. The arrival shows only
+  /// from the server's confirmed answer (never a tap, GPS or elapsed time).
+  Future<void> arriveAtPickup() {
+    if (_shownOrder()?.hasArrivedAtPickup ?? true) return Future.value();
+    final useCase = _arriveAtPickup;
+    return _sendStep(
+      OrderWorkflowAction.arriveAtPickup,
+      (s) => s.leg == ActiveOrderLeg.pickup,
+      useCase == null
+          ? null
+          : (target, key) => useCase(target, operationKey: key),
+    );
+  }
+
+  /// The order currently on screen, or null when none is shown.
+  ActiveOrder? _shownOrder() {
+    final current = state;
+    return current is CurrentOrderActive ? current.order : null;
+  }
+
+  /// Confirms the pickup («تم الاستلام», D-A81) on the pickup leg, only
+  /// after the server recorded the arrival. No verification code is asked
+  /// for or sent. The stage becomes `picked_up` only from the server's
+  /// confirmed answer; an unconfirmed attempt keeps its operation key and
+  /// blocks the action until reconciled.
   Future<void> confirmPickup() {
+    // Convenience guard only; the server refuses a pickup before arrival.
+    if (!(_shownOrder()?.hasArrivedAtPickup ?? false)) return Future.value();
     final useCase = _confirmPickup;
     return _sendStep(
       OrderWorkflowAction.confirmPickup,

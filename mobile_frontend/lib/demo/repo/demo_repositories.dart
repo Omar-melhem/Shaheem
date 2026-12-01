@@ -21,8 +21,8 @@ import 'package:mobile_frontend/domain/repositories/order_offer_repository.dart'
 import 'package:mobile_frontend/domain/repositories/order_workflow_repository.dart';
 import 'package:mobile_frontend/domain/repositories/wallet_repository.dart';
 
-/// Offers: list, simulated accept and decline (see [DemoState.accept] and
-/// [DemoState.decline] for the server-like rules).
+/// Offers: list and simulated accept (see [DemoState.accept] for the
+/// server-like rules). There is no decline command.
 class DemoOfferRepository implements OrderOfferRepository {
   const DemoOfferRepository(this._state);
 
@@ -34,9 +34,6 @@ class DemoOfferRepository implements OrderOfferRepository {
 
   @override
   Future<void> acceptOffer(String offerId) async => _state.accept(offerId);
-
-  @override
-  Future<void> declineOffer(String offerId) async => _state.decline(offerId);
 }
 
 /// The active order the demo server reports (none at start).
@@ -66,12 +63,18 @@ class DemoOrderHistoryRepository implements OrderHistoryRepository {
   }) async => CompletedDeliveriesPage(items: _state.completedDeliveries);
 }
 
-/// The workflow commands against the demo "server" (pickup, start,
+/// The workflow commands against the demo "server" (arrival, pickup, start,
 /// complete, outcome). Production uses the real contract once it exists.
 class DemoOrderWorkflowRepository implements OrderWorkflowRepository {
   const DemoOrderWorkflowRepository(this._state);
 
   final DemoState _state;
+
+  @override
+  Future<ActiveOrder> arriveAtPickup(
+    OrderCommandTarget target, {
+    required String operationKey,
+  }) async => _state.arriveAtPickup(target);
 
   @override
   Future<ActiveOrder> confirmPickup(

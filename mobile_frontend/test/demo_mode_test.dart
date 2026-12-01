@@ -24,7 +24,6 @@ import 'package:mobile_frontend/demo/widget/demo_strip.dart';
 import 'package:mobile_frontend/domain/entities/order_workflow.dart';
 import 'package:mobile_frontend/domain/errors/order_workflow_exceptions.dart';
 import 'package:mobile_frontend/domain/entities/active_order.dart';
-import 'package:mobile_frontend/domain/entities/order_offer.dart';
 import 'package:mobile_frontend/domain/errors/auth_exceptions.dart';
 import 'package:mobile_frontend/domain/errors/captain_account_exceptions.dart';
 import 'package:mobile_frontend/domain/use_cases/captain_account.dart';
@@ -37,14 +36,11 @@ import 'package:mobile_frontend/view/navigation/app_nav_bar.dart';
 import 'package:mobile_frontend/view/navigation/new_order_offer_sheet.dart';
 import 'package:mobile_frontend/view/screens/authentication/view/login_screen.dart';
 import 'package:mobile_frontend/view/screens/current_order_screen/cubit/current_order_cubit.dart';
-import 'package:mobile_frontend/view/screens/home_screen/cubit/pending_offers_cubit.dart';
 import 'package:mobile_frontend/view/screens/home_screen/view/home_screen.dart';
 import 'package:mobile_frontend/view/screens/home_screen/widget/home_app_bar.dart';
-import 'package:mobile_frontend/view/screens/order_history_screen/widget/declined_offer_tile.dart';
 import 'package:mobile_frontend/view/screens/wallet_screen/cubit/wallet_cubit.dart';
 import 'package:mobile_frontend/view/screens/wallet_screen/view/wallet_screen.dart';
 import 'package:mobile_frontend/view/screens/wallet_screen/widget/wallet_balance_card.dart';
-import 'package:mobile_frontend/view/screens/wallet_screen/widget/wallet_debit_card.dart';
 import 'package:mobile_frontend/view/screens/current_order_screen/view/current_order_screen.dart';
 import 'package:mobile_frontend/view/widget/navigation/main_nav_destination.dart';
 import 'package:mobile_frontend/view/widget/navigation/main_navigation_bar.dart';
@@ -281,8 +277,9 @@ void main() {
       expect(state.deliveryStatistics.earningsFils, isNull);
     });
 
-    test('demo workflow: pickup without any code, only for the assigned '
-        'order on its pickup leg; then Start Delivery and completion', () {
+    test('demo workflow: «وصلت للمتجر» first (idempotent), then pickup '
+        'without any code, only for the assigned order on its pickup leg; '
+        'then Start Delivery and completion', () {
       final state = newState()..signIn('demo_123', 'Demo1234!');
       state.accept('demo-offer-101');
       final order = state.activeOrder!;
@@ -302,6 +299,19 @@ void main() {
         throwsA(isA<OrderStateConflictException>()),
       );
       expect(state.activeOrder!.status, order.status);
+      // Pickup before arrival is refused (owner decision 2026-12-02).
+      expect(
+        () => state.confirmPickup(target),
+        throwsA(isA<OrderStateConflictException>()),
+      );
+      final arrived = state.arriveAtPickup(target);
+      expect(arrived.hasArrivedAtPickup, isTrue);
+      expect(arrived.status, order.status); // a field, not a new status
+      // A repeated arrival returns the same recorded time.
+      expect(
+        state.arriveAtPickup(target).pickupArrivedAt,
+        arrived.pickupArrivedAt,
+      );
       expect(state.confirmPickup(target).status, ActiveOrderStatus.pickedUp);
       // Already picked up: a second pickup is a conflict.
       expect(
@@ -311,6 +321,32 @@ void main() {
       expect(state.startDelivery(target).status, ActiveOrderStatus.onTheWay);
       expect(state.completeDelivery(target, 'k1').orderId, order.orderId);
       expect(state.activeOrder, isNull);
+    });
+
+    test('expired offers leave the list and cannot be accepted', () {
+      var now = demoNow;
+      final state = newState(clock: () => now)..signIn('demo_123', 'Demo1234!');
+      now = now.add(const Duration(seconds: 121));
+      expect(state.eligibleOffers(), isEmpty);
+      expect(
+        () => state.accept('demo-offer-101'),
+        throwsA(isA<OrderOfferNoLongerAvailableException>()),
+      );
+    });
+
+    test('one balance (no holds); reset counts every return to the '
+        'fixtures; the fixture declined history is read-only', () {
+      final state = newState();
+      expect(state.wallet.summary.balanceFils, 4000);
+      final resets = state.resetCount;
+      state.signIn('demo_123', 'Demo1234!');
+      expect(state.resetCount, resets + 1);
+      final declinedBefore = state.declinedOffers.length;
+      state.reset();
+      expect(state.resetCount, resets + 2);
+      expect(state.declinedOffers, hasLength(declinedBefore));
+      state.signOut();
+      expect(state.resetCount, resets + 3);
     });
 
     test('accept: eligible instant only, once, one active order; no hold, '
@@ -332,34 +368,6 @@ void main() {
       );
     });
 
-    test('expired offers leave the list and cannot be answered', () {
-      var now = demoNow;
-      final state = newState(clock: () => now)..signIn('demo_123', 'Demo1234!');
-      now = now.add(const Duration(seconds: 121));
-      expect(state.eligibleOffers(), isEmpty);
-      expect(
-        () => state.decline('demo-offer-101'),
-        throwsA(isA<OrderOfferNoLongerAvailableException>()),
-      );
-    });
-
-    test('scheduled sample is visual only; decline records history only', () {
-      final state = newState()..signIn('demo_123', 'Demo1234!');
-      expect(state.showScheduledSample(), 'demo-offer-201');
-      expect(state.showScheduledSample(), isNull);
-      final scheduled = state.eligibleOffers().last;
-      expect(scheduled.kind, OrderOfferKind.scheduled);
-      expect(scheduled.scheduledPickupAt, demoNow.add(const Duration(days: 1)));
-      expect(scheduled.hasEarningsDisclosure, isTrue);
-      expect(
-        () => state.accept('demo-offer-201'),
-        throwsA(isA<OrderOfferRefusedException>()),
-      );
-      state.decline('demo-offer-102');
-      expect(state.declinedOffers.last.offerId, 'demo-offer-102');
-      expect(state.activeOrder, isNull);
-    });
-
     test('new offers: unique ids, at most three waiting; reset and sign-out '
         'restore the fixtures', () {
       final state = newState()..signIn('demo_123', 'Demo1234!');
@@ -377,24 +385,6 @@ void main() {
       state.signOut();
       expect(state.session, isNull);
       expect(state.injectOffer(), isNull);
-    });
-
-    test('one balance (no holds); reset counts every return to the '
-        'fixtures, a decline does not', () {
-      final state = newState();
-      expect(state.wallet.summary.balanceFils, 4000);
-      final resets = state.resetCount;
-      state.signIn('demo_123', 'Demo1234!');
-      expect(state.resetCount, resets + 1);
-      final walletBefore = state.wallet;
-      state.decline('demo-offer-101');
-      expect(state.resetCount, resets + 1);
-      expect(state.wallet, same(walletBefore));
-      state.reset();
-      expect(state.resetCount, resets + 2);
-      expect(state.declinedOffers, hasLength(1));
-      state.signOut();
-      expect(state.resetCount, resets + 3);
     });
 
     test('demo account: the fixture rating unchanged (5-star scale, valid); '
@@ -485,17 +475,6 @@ void main() {
 
     final sheet = find.byType(NewOrderOfferSheet);
 
-    /// Declines the offer in the open sheet through the kept domain command
-    /// (the sheet itself has no decline button any more).
-    Future<void> declineShownOffer(WidgetTester tester) async {
-      final id = tester.widget<NewOrderOfferSheet>(sheet).offer.id;
-      await tester
-          .element(find.byType(AppNavBar))
-          .read<PendingOffersCubit>()
-          .decline(id);
-      await tester.pumpAndSettle();
-    }
-
     testWidgets('Login shows the badge; wrong credentials are refused; the '
         'fixture captain reaches the real Home with the real offers', (
       tester,
@@ -541,149 +520,65 @@ void main() {
     });
 
     // D-A81 through the demo "server": every step is simulated in memory.
-    testWidgets('accept → code-free «تم الاستلام» → delivery view with the '
-        'optional phone → Start Delivery → completion → My Orders lists it '
-        'and Wallet shows one more commission debit', (tester) async {
-      setScreenSize(tester, 420, 2600);
-      await launch(tester);
-      await signIn(tester);
-      CurrentOrderCubit cubitOf() =>
-          tester.element(navBar).read<CurrentOrderCubit>();
-      await tester.tap(find.text(l10n.demoShowNewOffer));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.offerAcceptFull));
-      await tester.pumpAndSettle();
-      expect(find.byType(ActiveOrderPickupView), findsOneWidget);
+    testWidgets(
+      'accept → «وصلت للمتجر» → code-free «تم الاستلام» → delivery view with the '
+      'optional phone → Start Delivery → completion → My Orders lists it '
+      'and Wallet shows one more commission debit',
+      (tester) async {
+        setScreenSize(tester, 420, 2600);
+        await launch(tester);
+        await signIn(tester);
+        CurrentOrderCubit cubitOf() =>
+            tester.element(navBar).read<CurrentOrderCubit>();
+        await tester.tap(find.text(l10n.demoShowNewOffer));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.offerAcceptFull));
+        await tester.pumpAndSettle();
+        expect(find.byType(ActiveOrderPickupView), findsOneWidget);
 
-      // No code field anywhere: one tap confirms through the demo server.
-      expect(find.byType(TextField), findsNothing);
-      await tester.tap(find.text(l10n.pickupConfirmAction));
-      await tester.pumpAndSettle();
-      expect(find.byType(TextField), findsNothing);
-      expect(find.byType(ActiveOrderDeliveryView), findsOneWidget);
-      expect(find.text(l10n.orderDetailCustomerPhone), findsOneWidget);
-      expect(find.text(l10n.orderDetailCustomerName), findsOneWidget);
-      await tester.tap(find.text(l10n.startDeliveryAction));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.completeDeliveryAction));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.completeDeliveryConfirmAction));
-      await tester.pumpAndSettle();
+        // «وصلت للمتجر» comes first (owner decision 2026-12-02); «تم الاستلام»
+        // is not offered before the arrival is recorded, and there is no
+        // cancel/reject action for the captain.
+        expect(find.text(l10n.pickupConfirmAction), findsNothing);
+        await tester.tap(find.text(l10n.pickupArriveAction));
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.pickupArrivedNote), findsOneWidget);
+        // No code field anywhere: one tap confirms through the demo server.
+        expect(find.byType(TextField), findsNothing);
+        await tester.tap(find.text(l10n.pickupConfirmAction));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsNothing);
+        expect(find.byType(ActiveOrderDeliveryView), findsOneWidget);
+        expect(find.text(l10n.orderDetailCustomerPhone), findsOneWidget);
+        expect(find.text(l10n.orderDetailCustomerName), findsOneWidget);
+        await tester.tap(find.text(l10n.startDeliveryAction));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.completeDeliveryAction));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.completeDeliveryConfirmAction));
+        await tester.pumpAndSettle();
 
-      expect(cubitOf().state, isA<CurrentOrderDelivered>());
-      expect(branch(tester), MainNavDestination.orderHistory.index);
-      expect(
-        tester
-            .widgetList<CompletedDeliveryTile>(
-              find.byType(CompletedDeliveryTile),
-            )
-            .first
-            .delivery
-            .orderId,
-        'demo-new-order-1',
-      );
-      await tapTab(tester, MainNavDestination.wallet);
-      final wallet = tester.element(navBar).read<WalletCubit>().state;
-      expect(wallet.overview!.debits.first.orderId, 'demo-new-order-1');
-      // 4,000 − the template's 600-fils commission, read back from the demo
-      // server (never computed by the app).
-      expect(wallet.balanceFils, 3400);
-      expect(http.attempts, 0);
-    });
-
-    List<String> historyMerchants(WidgetTester tester) => [
-      for (final t in tester.widgetList<DeclinedOfferTile>(
-        find.byType(DeclinedOfferTile),
-      ))
-        t.record.merchantName ?? '',
-    ];
-
-    testWidgets('decline while Order History stays open: the new record '
-        'appears first at once, no navigation; «لاحقاً» adds nothing; reset '
-        'restores the fixture history in place', (tester) async {
-      // Tall viewport: My Orders now lists the completed deliveries above
-      // the declined offers (D-A81), and both sections are built lazily.
-      setScreenSize(tester, 420, 2600);
-      await launch(tester);
-      await signIn(tester);
-      await tapTab(tester, MainNavDestination.orderHistory);
-      expect(historyMerchants(tester), ['مقهى اللوز']);
-
-      await tester.tap(find.text(l10n.demoShowNewOffer));
-      await tester.pumpAndSettle();
-      expect(sheet, findsOneWidget);
-      // The full fee is the only amount (3.000 for the template offer).
-      expect(
-        find.descendant(
-          of: sheet,
-          matching: find.text(l10n.offerGrossFeeLabel),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: sheet, matching: find.textContaining('%')),
-        findsNothing,
-      );
-      expect(find.text('رفض الطلب'), findsNothing);
-      await declineShownOffer(tester);
-      expect(sheet, findsNothing);
-      expect(branch(tester), MainNavDestination.orderHistory.index);
-      // Observed before any tab re-entry: exactly one new row, newest first.
-      expect(historyMerchants(tester), ['مطعم زيت وزعتر', 'مقهى اللوز']);
-
-      // Closed without an answer: the count does not change.
-      await tester.tap(find.text(l10n.demoShowNewOffer));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.offerLater));
-      await tester.pumpAndSettle();
-      expect(sheet, findsNothing);
-      expect(find.byType(DeclinedOfferTile), findsNWidgets(2));
-
-      // Reset while the tab is visible: the fixture history returns.
-      await tester.tap(find.text(l10n.demoTools));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.demoReset));
-      await tester.pumpAndSettle();
-      expect(branch(tester), MainNavDestination.orderHistory.index);
-      expect(historyMerchants(tester), ['مقهى اللوز']);
-      expect(http.attempts, 0);
-    });
-
-    testWidgets('a decline of the offer shown over Home (neither the Home '
-        'card nor the sheet has a decline button) shows when My Orders is '
-        'opened; the wallet '
-        'shows the last 7 days of debits only and the lifetime count', (
-      tester,
-    ) async {
-      // Tall viewport: My Orders now lists the completed deliveries above
-      // the declined offers (D-A81), and both sections are built lazily.
-      setScreenSize(tester, 420, 2600);
-      await launch(tester);
-      await signIn(tester);
-      expect(find.text('رفض الطلب'), findsNothing);
-      await tester.tap(find.text(l10n.demoShowNewOffer));
-      await tester.pumpAndSettle();
-      expect(find.text('رفض الطلب'), findsNothing);
-      await declineShownOffer(tester);
-      expect(branch(tester), MainNavDestination.home.index);
-      await tapTab(tester, MainNavDestination.orderHistory);
-      expect(find.byType(DeclinedOfferTile), findsNWidgets(2));
-      expect(historyMerchants(tester).last, 'مقهى اللوز');
-
-      await tapTab(tester, MainNavDestination.wallet);
-      expect(find.byType(WalletDebitCard), findsWidgets);
-      // The list is lazy; the real Cubit holds what the screen lists.
-      final walletState = tester
-          .element(find.byType(WalletScreen))
-          .read<WalletCubit>()
-          .state;
-      expect(walletState.overview!.debits.map((d) => d.id), [
-        'demo-debit-1',
-        'demo-debit-2',
-      ]);
-      expect(walletState.statistics!.deliveredCount, 3);
-      expect(find.text(l10n.walletEarningsUnavailable), findsOneWidget);
-    });
+        expect(cubitOf().state, isA<CurrentOrderDelivered>());
+        expect(branch(tester), MainNavDestination.orderHistory.index);
+        expect(
+          tester
+              .widgetList<CompletedDeliveryTile>(
+                find.byType(CompletedDeliveryTile),
+              )
+              .first
+              .delivery
+              .orderId,
+          'demo-new-order-1',
+        );
+        await tapTab(tester, MainNavDestination.wallet);
+        final wallet = tester.element(navBar).read<WalletCubit>().state;
+        expect(wallet.overview!.debits.first.orderId, 'demo-new-order-1');
+        // 4,000 − the template's 600-fils commission, read back from the demo
+        // server (never computed by the app).
+        expect(wallet.balanceFils, 3400);
+        expect(http.attempts, 0);
+      },
+    );
 
     testWidgets('D-A82: Home shows the emblem and no wallet shortcut; the '
         'Wallet tab shows the demo balance; sign-out and a fresh sign-in '

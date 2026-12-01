@@ -91,9 +91,6 @@ class FakeOfferRepository implements OrderOfferRepository {
 
   @override
   Future<void> acceptOffer(String offerId) => _command(offerId, accepted);
-
-  @override
-  Future<void> declineOffer(String offerId) => _command(offerId, declined);
 }
 
 void main() {
@@ -119,7 +116,6 @@ void main() {
       final cubit = PendingOffersCubit(
         GetEligibleOffers(r),
         AcceptOrderOffer(r),
-        DeclineOrderOffer(r),
         () => session,
       );
       // A confirmed acceptance is observable from state (D-A73: the sheet
@@ -218,16 +214,6 @@ void main() {
       expect(repo.loadCalls, loads + 1);
     });
 
-    test('decline: this captain only; no Current Order refresh', () async {
-      final cubit = build();
-      await cubit.load();
-      await cubit.decline('offer-1');
-      expect(repo.declined, ['offer-1']);
-      expect(cubit.state.message, PendingOffersMessage.declined);
-      expect(cubit.state.offers.map((o) => o.id), ['offer-2', 'offer-3']);
-      expect(acceptCallbacks, 0);
-    });
-
     final failures = {
       'no longer available': (
         const OrderOfferNoLongerAvailableException(),
@@ -277,22 +263,6 @@ void main() {
       },
     );
 
-    test('double tap and a second card while pending: one command', () async {
-      final pending = Completer<void>();
-      repo.commandPending = pending;
-      final cubit = build();
-      await cubit.load();
-      final first = cubit.accept('offer-1');
-      await pumpEventQueue();
-      await cubit.accept('offer-1');
-      await cubit.decline('offer-2');
-      await cubit.load(); // also ignored while a command runs
-      pending.complete();
-      await first;
-      expect(repo.accepted, ['offer-1']);
-      expect(repo.declined, isEmpty);
-    });
-
     test('an id the server did not list (e.g. from a stale push) is not '
         'sent', () async {
       final cubit = build();
@@ -337,21 +307,6 @@ void main() {
       );
       expect(await accept('offer-1'), isA<OfferCommandUnconfirmed>());
     });
-
-    test(
-      'placeholder commands are "not configured", never confirmed',
-      () async {
-        const placeholder = OrderOfferRepositoryPlaceholder();
-        expect(
-          await const AcceptOrderOffer(placeholder)('x'),
-          isA<OfferCommandNotConfigured>(),
-        );
-        expect(
-          await const DeclineOrderOffer(placeholder)('x'),
-          isA<OfferCommandNotConfigured>(),
-        );
-      },
-    );
   });
 
   group('AppOrderOfferCard', () {
@@ -537,7 +492,6 @@ void main() {
       final offers = PendingOffersCubit(
         GetEligibleOffers(r),
         AcceptOrderOffer(r),
-        DeclineOrderOffer(r),
         () => session.state is SessionAuthenticated,
       );
       addTearDown(offers.close);

@@ -24,7 +24,8 @@ import 'package:phosphor_icons/phosphor_icons.dart';
 /// Renders the app-level [CurrentOrderCubit]'s state: loading, no active
 /// order, backend not connected (no Retry), a failure with Retry, and for
 /// an active order the view of its **server-reported** stage (D-A81):
-/// - pickup leg → [ActiveOrderPickupView] (map, Google Maps, «تم الاستلام»);
+/// - pickup leg → [ActiveOrderPickupView] (map, Google Maps, «وصلت للمتجر»
+///   then «تم الاستلام»);
 /// - delivery leg → [ActiveOrderDeliveryView] (no map; «بدء التوصيل» then
 ///   «تم تسليم الطلب»);
 /// - unknown status → an explanation and no action.
@@ -214,6 +215,7 @@ class _CurrentOrderScreenState extends State<CurrentOrderScreen> {
                 state: state,
                 onRetryLocation: cubit.retryLocation,
                 onRefresh: cubit.load,
+                onArriveAtPickup: () => unawaited(cubit.arriveAtPickup()),
                 onConfirmPickup: () => unawaited(cubit.confirmPickup()),
                 onOpenNavigation: () =>
                     unawaited(_openNavigation(state.pickup)),

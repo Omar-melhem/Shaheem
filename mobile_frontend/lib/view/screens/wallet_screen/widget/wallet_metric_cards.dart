@@ -17,9 +17,10 @@ import 'package:mobile_frontend/view/widget/buttons/app_text_button.dart';
 ///
 /// Side by side when they fit; stacked on narrow screens or large text.
 /// While loading, unavailable, not configured or failed, each card shows
-/// «—» with a line that says why — never a zero. Earnings stay
-/// "unavailable" until the owner decides the formula (D-P36) and a source
-/// supplies it. A statistics failure has its own Retry and never touches
+/// «—» with a line that says why — never a zero. Earnings are the server's
+/// net figure (fees − locked commissions, owner decision 2026-12-02); a null
+/// value from the server (no source yet, or incomplete history) stays
+/// "unavailable". A statistics failure has its own Retry and never touches
 /// the balance.
 class WalletMetricCards extends StatelessWidget {
   const WalletMetricCards({super.key});

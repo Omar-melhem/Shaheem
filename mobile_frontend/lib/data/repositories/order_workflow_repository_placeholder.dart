@@ -13,6 +13,12 @@ class OrderWorkflowRepositoryPlaceholder implements OrderWorkflowRepository {
   const OrderWorkflowRepositoryPlaceholder();
 
   @override
+  Future<ActiveOrder> arriveAtPickup(
+    OrderCommandTarget target, {
+    required String operationKey,
+  }) async => throw const OrderWorkflowNotConfiguredException();
+
+  @override
   Future<ActiveOrder> confirmPickup(
     OrderCommandTarget target, {
     required String operationKey,

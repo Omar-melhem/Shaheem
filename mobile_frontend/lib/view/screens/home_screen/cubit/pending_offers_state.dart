@@ -25,7 +25,9 @@ enum PendingOffersStatus {
 }
 
 /// Which command is running for an offer.
-enum OfferAction { accept, decline }
+/// The command a captain can send for an offer: accept only (owner decision
+/// 2026-12-02 removed decline/reject).
+enum OfferAction { accept }
 
 /// Why an offer card shows an explanation.
 enum OfferCardNotice {
@@ -48,7 +50,7 @@ enum OfferCardNotice {
 }
 
 /// A confirmed result shown once above the list.
-enum PendingOffersMessage { accepted, declined }
+enum PendingOffersMessage { accepted }
 
 /// State of the Home "pending acceptance" section.
 ///

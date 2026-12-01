@@ -64,7 +64,7 @@ import 'package:mobile_frontend/view/app_state/session/app_session_cubit.dart';
 ///
 /// [getCaptainAvailability], [changeCaptainAvailability] and
 /// [availabilityPermissions] build the Home-scoped `HomeAvailabilityCubit`;
-/// [getEligibleOffers], [acceptOrderOffer] and [declineOrderOffer] build the
+/// [getEligibleOffers] and [acceptOrderOffer] build the
 /// shell-scoped `PendingOffersCubit` (shared by Home and the new-offer
 /// sheet, Task 36). [getWallet] and [getDeliveryStatistics] build the
 /// shell-scoped, lazily created `WalletCubit` read by the Wallet tab
@@ -73,7 +73,7 @@ import 'package:mobile_frontend/view/app_state/session/app_session_cubit.dart';
 /// [getCompletedDeliveries] the shell-scoped `CompletedDeliveriesCubit`
 /// (My Orders, refreshed after a confirmed completion, D-A81);
 /// [getDeclinedOffers] the shell-scoped `DeclinedOffersCubit` (read by
-/// My Orders, refreshed after a confirmed decline, Task 38).
+/// My Orders: past declines only, read-only — captains no longer decline).
 /// [getCaptainRating] builds the Profile-scoped `ProfileRatingCubit`;
 /// [requestAccountDeletion] the Settings-scoped `AccountDeletionCubit`,
 /// whose confirmed completion (and "sign in again") end the session
@@ -93,7 +93,6 @@ GoRouter createAppRouter({
   required AvailabilityPermissionGateway availabilityPermissions,
   required GetEligibleOffers getEligibleOffers,
   required AcceptOrderOffer acceptOrderOffer,
-  required DeclineOrderOffer declineOrderOffer,
   required GetWallet getWallet,
   required GetDeliveryStatistics getDeliveryStatistics,
   required GetDeclinedOffers getDeclinedOffers,
@@ -197,9 +196,8 @@ GoRouter createAppRouter({
         // session check keeps the debug preview (no session) inert.
         //
         // DeclinedOffersCubit is shell-scoped since Task 38: My Orders reads
-        // it, and a server-confirmed decline from Home or the sheet
-        // refreshes it, so the new record shows even while that tab stays
-        // open. It reads nothing before My Orders first opens.
+        // past declines (historical records only; no decline action exists).
+        // It reads nothing before My Orders first opens.
         builder: (context, state, navigationShell) => MultiBlocProvider(
           providers: [
             // Completed deliveries (D-A81): shell-scoped like the declined
@@ -236,9 +234,7 @@ GoRouter createAppRouter({
               create: (context) => PendingOffersCubit(
                 getEligibleOffers,
                 acceptOrderOffer,
-                declineOrderOffer,
                 () => sessionCubit.state is SessionAuthenticated,
-                onDeclineConfirmed: context.read<DeclinedOffersCubit>().refresh,
               ),
             ),
           ],

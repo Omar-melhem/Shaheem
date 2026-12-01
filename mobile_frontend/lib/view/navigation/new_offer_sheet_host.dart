@@ -80,9 +80,8 @@ String? offerAcceptBlockText(AppLocalizations l10n, OfferAcceptBlock block) =>
 ///   pushed only when the server's active order is this offer's order
 ///   ([CaptainOrderOffer.orderId]); otherwise a popup says it was accepted
 ///   but cannot be shown yet. Nothing is accepted twice, and no new sheet
-///   opens while this runs. The sheet has no decline action; if the
-///   offer is declined through the kept domain command, the confirmed
-///   decline just closes the sheet.
+///   opens while this runs. There is no decline action or command (owner
+///   decision 2026-12-02).
 /// - **An active order supersedes offers:** whenever the authoritative
 ///   active order is reported (acceptance or foreground recovery), an open
 ///   sheet is closed without an answer before navigation, so it never stays
@@ -107,7 +106,7 @@ class NewOfferSheetHost extends StatefulWidget {
 }
 
 /// How a sheet ended; null when it was closed without an answer.
-enum _SheetOutcome { accepted, declined }
+enum _SheetOutcome { accepted }
 
 class _NewOfferSheetHostState extends State<NewOfferSheetHost> {
   late final AppLifecycleListener _lifecycle;
@@ -351,7 +350,6 @@ class _LiveOfferSheet extends StatelessWidget {
         if (state.offers.any((o) => o.id == _id)) return; // Not confirmed.
         final outcome = switch (state.message) {
           PendingOffersMessage.accepted => _SheetOutcome.accepted,
-          PendingOffersMessage.declined => _SheetOutcome.declined,
           null => null,
         };
         // Only while this sheet is still the top route: the host may have

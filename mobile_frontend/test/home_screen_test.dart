@@ -75,7 +75,6 @@ void main() {
     final offers = PendingOffersCubit(
       const GetEligibleOffers(offerRepo),
       const AcceptOrderOffer(offerRepo),
-      const DeclineOrderOffer(offerRepo),
       () => session.state is SessionAuthenticated,
     );
     addTearDown(offers.close);

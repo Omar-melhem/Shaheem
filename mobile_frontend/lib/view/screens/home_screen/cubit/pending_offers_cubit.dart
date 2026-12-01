@@ -8,7 +8,8 @@ import 'package:mobile_frontend/domain/use_cases/order_offers.dart';
 part 'pending_offers_state.dart';
 
 /// Loads the offers the server says this captain can still accept, and
-/// sends accept/decline commands.
+/// sends the accept command. There is no decline/reject command (owner
+/// decision 2026-12-02): ignoring an offer lets it expire on the server.
 ///
 /// The server is the only authority: the list is replaced by each server
 /// answer; nothing is filtered, expired or removed locally except after a
@@ -21,28 +22,16 @@ part 'pending_offers_state.dart';
 /// another tab, on resume and on an explicit refresh: never by polling. It
 /// asks for no device permission.
 class PendingOffersCubit extends Cubit<PendingOffersState> {
-  /// [onDeclineConfirmed] runs after the server confirmed a decline (the
-  /// shell refreshes the declined-offers history, Task 38). It never
-  /// navigates and never runs for a dismissed sheet or an unconfirmed/
-  /// failed command. A confirmed acceptance is observed by
-  /// `NewOfferSheetHost` from this Cubit's state (D-A73).
-  PendingOffersCubit(
-    this._getOffers,
-    this._accept,
-    this._decline,
-    this._hasSession, {
-    this.onDeclineConfirmed,
-  }) : super(const PendingOffersState());
+  /// A confirmed acceptance is observed by `NewOfferSheetHost` from this
+  /// Cubit's state (D-A73).
+  PendingOffersCubit(this._getOffers, this._accept, this._hasSession)
+    : super(const PendingOffersState());
 
   final GetEligibleOffers _getOffers;
   final AcceptOrderOffer _accept;
-  final DeclineOrderOffer _decline;
 
   /// Whether a real captain session exists right now.
   final bool Function() _hasSession;
-
-  /// Runs after a server-confirmed decline (e.g. refresh Order History).
-  final VoidCallback? onDeclineConfirmed;
 
   int _generation = 0;
 
@@ -88,9 +77,6 @@ class PendingOffersCubit extends Cubit<PendingOffersState> {
   /// Accepts [offerId] for this captain (server-confirmed only).
   Future<void> accept(String offerId) => _run(offerId, OfferAction.accept);
 
-  /// Declines [offerId] for this captain only (server-confirmed only).
-  Future<void> decline(String offerId) => _run(offerId, OfferAction.decline);
-
   Future<void> _run(String offerId, OfferAction action) async {
     if (state.isCommandPending ||
         state.status != PendingOffersStatus.loaded ||
@@ -110,7 +96,6 @@ class PendingOffersCubit extends Cubit<PendingOffersState> {
 
     final result = switch (action) {
       OfferAction.accept => await _accept(offerId),
-      OfferAction.decline => await _decline(offerId),
     };
     if (_isStale(generation)) return;
 
@@ -123,12 +108,9 @@ class PendingOffersCubit extends Cubit<PendingOffersState> {
               if (o.id != offerId) o,
           ],
           notices: {...state.notices}..remove(offerId),
-          message: action == OfferAction.accept
-              ? PendingOffersMessage.accepted
-              : PendingOffersMessage.declined,
+          message: PendingOffersMessage.accepted,
         ),
       );
-      if (action == OfferAction.decline) onDeclineConfirmed?.call();
       // Replace the local view with the server's current list.
       await _load(keepMessage: true);
       return;

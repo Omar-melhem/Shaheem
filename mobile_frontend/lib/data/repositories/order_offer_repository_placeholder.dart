@@ -9,7 +9,7 @@ import 'package:mobile_frontend/domain/repositories/order_offer_repository.dart'
 ///
 /// Reports "backend not configured" for loading and for both commands. It
 /// never answers "no offers" (a claim nobody checked), never returns an
-/// offer and never confirms an acceptance or a decline.
+/// offer and never confirms an acceptance.
 class OrderOfferRepositoryPlaceholder implements OrderOfferRepository {
   const OrderOfferRepositoryPlaceholder();
 
@@ -20,11 +20,6 @@ class OrderOfferRepositoryPlaceholder implements OrderOfferRepository {
 
   @override
   Future<void> acceptOffer(String offerId) async {
-    throw const OrderOfferBackendNotConfiguredException();
-  }
-
-  @override
-  Future<void> declineOffer(String offerId) async {
     throw const OrderOfferBackendNotConfiguredException();
   }
 }

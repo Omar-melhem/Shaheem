@@ -354,23 +354,6 @@ class DemoState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Simulated decline for this captain only: the merchant's order is not
-  /// cancelled and the wallet is untouched; the server records it in this
-  /// captain's declined-offers history.
-  void decline(String offerId) {
-    final live = _eligible(offerId);
-    _offers.remove(live);
-    _declined.add(
-      DeclinedOfferRecord(
-        offerId: live.offer.id,
-        declinedAt: now,
-        merchantName: live.offer.merchantName,
-        kind: live.offer.kind,
-      ),
-    );
-    notifyListeners();
-  }
-
   ActiveOrder? get activeOrder => _activeOrder;
 
   /// The active order targeted by a command, or a state conflict (another
@@ -385,27 +368,47 @@ class DemoState extends ChangeNotifier {
     return order;
   }
 
-  ActiveOrder _withStatus(ActiveOrder order, ActiveOrderStatus status) =>
-      ActiveOrder(
-        orderId: order.orderId,
-        restaurantName: order.restaurantName,
-        status: status,
-        assignmentRef: order.assignmentRef,
-        pickupLocation: order.pickupLocation,
-        pickupInstructions: order.pickupInstructions,
-        deliveryAreaName: order.deliveryAreaName,
-        customerPhone: order.customerPhone,
-        customerName: order.customerName,
-        deliveryNotes: order.deliveryNotes,
-        deliveryFeeFils: order.deliveryFeeFils,
-      );
+  ActiveOrder _withStatus(
+    ActiveOrder order,
+    ActiveOrderStatus status, {
+    DateTime? arrivedAt,
+  }) => ActiveOrder(
+    orderId: order.orderId,
+    restaurantName: order.restaurantName,
+    status: status,
+    assignmentRef: order.assignmentRef,
+    pickupLocation: order.pickupLocation,
+    pickupInstructions: order.pickupInstructions,
+    deliveryAreaName: order.deliveryAreaName,
+    customerPhone: order.customerPhone,
+    customerName: order.customerName,
+    deliveryNotes: order.deliveryNotes,
+    deliveryFeeFils: order.deliveryFeeFils,
+    pickupArrivedAt: arrivedAt ?? order.pickupArrivedAt,
+  );
+
+  /// Simulated «وصلت للمتجر»: records the first arrival once on the pickup
+  /// leg; a repeat returns the same order unchanged (the idempotency the
+  /// server must have).
+  ActiveOrder arriveAtPickup(OrderCommandTarget target) {
+    final order = _target(target);
+    if (order.leg != ActiveOrderLeg.pickup) {
+      throw const OrderStateConflictException();
+    }
+    if (order.hasArrivedAtPickup) return order;
+    final next = _withStatus(order, order.status, arrivedAt: now.toUtc());
+    _activeOrder = next;
+    notifyListeners();
+    return next;
+  }
 
   /// Simulated pickup confirmation, without any code: only the assigned
   /// active order on its pickup leg advances to `picked_up` (anything else
   /// is a state conflict, as a real server would refuse).
   ActiveOrder confirmPickup(OrderCommandTarget target) {
     final order = _target(target);
-    if (order.leg != ActiveOrderLeg.pickup) {
+    // Arrival must be recorded first (owner decision 2026-12-02).
+    if (order.leg != ActiveOrderLeg.pickup || !order.hasArrivedAtPickup) {
       throw const OrderStateConflictException();
     }
     final next = _withStatus(order, ActiveOrderStatus.pickedUp);

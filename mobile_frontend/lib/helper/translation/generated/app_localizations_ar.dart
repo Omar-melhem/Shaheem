@@ -338,6 +338,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get locationNotConfigured => 'خدمة تحديد الموقع غير متاحة بعد.';
 
   @override
+  String get pickupArriveAction => 'وصلت للمتجر';
+
+  @override
+  String get pickupArrivedNote => 'تم تسجيل وصولك إلى المتجر.';
+
+  @override
   String get pickupConfirmAction => 'تم الاستلام';
 
   @override
@@ -771,9 +777,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get offersAcceptedMessage => 'تم قبول الطلب. تابعه من «الطلب الحالي».';
-
-  @override
-  String get offersDeclinedMessage => 'تم رفض العرض.';
 
   @override
   String get offerAccept => 'قبول';

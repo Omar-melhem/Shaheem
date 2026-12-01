@@ -341,6 +341,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'The location service isn\'t available yet.';
 
   @override
+  String get pickupArriveAction => 'Arrived at the shop';
+
+  @override
+  String get pickupArrivedNote => 'Your arrival at the shop was recorded.';
+
+  @override
   String get pickupConfirmAction => 'Picked up';
 
   @override
@@ -782,9 +788,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get offersAcceptedMessage =>
       'The order was accepted. Follow it in “Current order”.';
-
-  @override
-  String get offersDeclinedMessage => 'The offer was declined.';
 
   @override
   String get offerAccept => 'Accept';

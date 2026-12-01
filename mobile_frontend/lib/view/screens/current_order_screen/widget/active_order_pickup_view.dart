@@ -17,8 +17,10 @@ import 'package:mobile_frontend/view/widget/status/app_status_message.dart';
 import 'package:phosphor_icons/phosphor_icons.dart';
 
 /// The pickup leg (`accepted` / `heading_to_pickup`, one presentation):
-/// the merchant card, «تم الاستلام» and «فتح في خرائط Google», the
-/// captain's location state, the route summary and the map area.
+/// the merchant card, the primary action — «وصلت للمتجر» until the server
+/// records the arrival, then «تم الاستلام» (owner decision 2026-12-02) — and
+/// «فتح في خرائط Google», the captain's location state, the route summary and
+/// the map area. There is no cancel or reject action for the captain.
 ///
 /// The merchant card and the pickup action are always shown: a missing
 /// map, route or captain position never hides the order or disables a
@@ -34,6 +36,7 @@ class ActiveOrderPickupView extends StatelessWidget {
     required this.state,
     required this.onRetryLocation,
     required this.onRefresh,
+    required this.onArriveAtPickup,
     required this.onConfirmPickup,
     required this.onOpenNavigation,
     required this.onCheckStatus,
@@ -46,7 +49,11 @@ class ActiveOrderPickupView extends StatelessWidget {
   /// Looks the order up again (it may have gained coordinates).
   final VoidCallback onRefresh;
 
-  /// Sends the pickup confirmation directly (no verification code).
+  /// Records «وصلت للمتجر» (before the arrival is recorded).
+  final VoidCallback onArriveAtPickup;
+
+  /// Sends the pickup confirmation directly (no verification code), only
+  /// offered after the server recorded the arrival.
   final VoidCallback onConfirmPickup;
 
   /// Opens Google Maps navigation to the merchant.
@@ -68,9 +75,12 @@ class ActiveOrderPickupView extends StatelessWidget {
     final pickup = state.pickup;
     final padding = AppBreakpoints.screenPadding(context);
     final command = state.command;
-    final pickupCommand = command?.action == OrderWorkflowAction.confirmPickup
-        ? command
-        : null;
+    final arrived = state.order.hasArrivedAtPickup;
+    // The one primary action of this leg depends on the recorded arrival.
+    final stepAction = arrived
+        ? OrderWorkflowAction.confirmPickup
+        : OrderWorkflowAction.arriveAtPickup;
+    final pickupCommand = command?.action == stepAction ? command : null;
     // An unknown outcome blocks a resend until it is reconciled.
     final blocked = pickupCommand?.needsReconciliation ?? false;
 
@@ -89,11 +99,26 @@ class ActiveOrderPickupView extends StatelessWidget {
                 // One tap sends the command; while it is being sent the
                 // button shows its spinner and ignores taps (the Cubit
                 // also refuses a second command).
+                if (arrived) ...[
+                  Text(
+                    l10n.pickupArrivedNote,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 AppButton(
-                  label: l10n.pickupConfirmAction,
-                  icon: const Icon(PhosphorIconsRegular.package),
+                  label: arrived
+                      ? l10n.pickupConfirmAction
+                      : l10n.pickupArriveAction,
+                  icon: Icon(
+                    arrived
+                        ? PhosphorIconsRegular.package
+                        : PhosphorIconsRegular.storefront,
+                  ),
                   isLoading: state.isSending,
-                  onPressed: blocked ? null : onConfirmPickup,
+                  onPressed: blocked
+                      ? null
+                      : (arrived ? onConfirmPickup : onArriveAtPickup),
                 ),
                 // The pickup outcome (not sent, rejected, unknown) stays
                 // visible under the button; unknown adds the status check.

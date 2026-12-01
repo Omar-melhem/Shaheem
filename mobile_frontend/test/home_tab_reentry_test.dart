@@ -14,7 +14,6 @@ import 'package:mobile_frontend/domain/entities/order_offer.dart';
 import 'package:mobile_frontend/domain/repositories/order_offer_repository.dart';
 import 'package:mobile_frontend/main.dart';
 import 'package:mobile_frontend/view/app_state/session/app_session_cubit.dart';
-import 'package:mobile_frontend/view/screens/home_screen/cubit/pending_offers_cubit.dart';
 import 'package:mobile_frontend/view/screens/home_screen/view/home_screen.dart';
 import 'package:mobile_frontend/view/screens/home_screen/widget/home_lifecycle_bridge.dart';
 import 'package:mobile_frontend/view/screens/order_history_screen/view/order_history_screen.dart';
@@ -36,9 +35,6 @@ class CountingOfferRepository implements OrderOfferRepository {
   /// When set, [getEligibleOffers] waits on it.
   Completer<List<CaptainOrderOffer>>? pending;
 
-  /// When set, [declineOffer] waits on it.
-  Completer<void>? declinePending;
-
   int loadCalls = 0;
 
   @override
@@ -50,11 +46,6 @@ class CountingOfferRepository implements OrderOfferRepository {
 
   @override
   Future<void> acceptOffer(String offerId) async {}
-
-  @override
-  Future<void> declineOffer(String offerId) async {
-    if (declinePending != null) await declinePending!.future;
-  }
 }
 
 /// Test data only: production code never contains an offer.
@@ -162,31 +153,6 @@ void main() {
     await tapTab(tester, MainNavDestination.home);
     await tapTab(tester, MainNavDestination.home);
     expect(loads(), (1, 1));
-  });
-
-  testWidgets('rebuilds without a tab change load nothing (text scale, '
-      'screen size, display name, Cubit state)', (tester) async {
-    await launch(tester);
-
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpAndSettle();
-    setScreenSize(tester, 320, 640);
-    await tester.pumpAndSettle();
-
-    final session = sessionOf(tester);
-    session.authenticate(
-      const AppUser(id: 'c1', displayName: 'سارة'),
-      session.beginAttempt(),
-    );
-    await tester.pumpAndSettle();
-
-    // A Cubit state change (a command) re-renders Home only.
-    final home = tester.element(find.byType(HomeScreen));
-    await home.read<PendingOffersCubit>().decline('a1');
-    await tester.pumpAndSettle();
-    // The decline re-reads the list once (existing command behavior).
-    expect(loads(), (1, 2));
   });
 
   testWidgets('resume with Home visible: one refresh per feature, no '
@@ -356,7 +322,7 @@ void main() {
   group('long lists stay lazy', () {
     for (final count in [100, 500]) {
       testWidgets('$count offers: only the visible part is built, keys are '
-          'stable, and one card changing builds no more', (tester) async {
+          'stable, and re-entering the tab stays lazy', (tester) async {
         // Every card element that exists, including the scroll cache area.
         int builtCards() => tester
             .widgetList(find.byType(AppOrderOfferCard, skipOffstage: false))
@@ -371,19 +337,9 @@ void main() {
           findsNothing,
         );
 
-        // One card changes state (a decline in flight): still lazy.
-        offersRepo.declinePending = Completer();
-        final cubit = tester
-            .element(find.byType(HomeScreen))
-            .read<PendingOffersCubit>();
-        unawaited(cubit.decline('o1'));
-        await tester.pump();
-        expect(builtCards(), lessThan(10));
-        offersRepo.declinePending!.complete();
-        await tester.pumpAndSettle();
-        expect(builtCards(), lessThan(10));
-
-        // Tab away and back re-reads once and stays lazy.
+        // Tab away and back re-reads once and stays lazy. (The former
+        // "decline in flight" step was removed with the decline command,
+        // owner decision 2026-12-02.)
         await tapTab(tester, MainNavDestination.orderHistory);
         await tapTab(tester, MainNavDestination.home);
         expect(builtCards(), lessThan(10));

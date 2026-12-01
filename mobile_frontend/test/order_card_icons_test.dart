@@ -35,8 +35,6 @@ class FixedOfferRepository implements OrderOfferRepository {
   Future<List<CaptainOrderOffer>> getEligibleOffers() async => offers;
   @override
   Future<void> acceptOffer(String offerId) async {}
-  @override
-  Future<void> declineOffer(String offerId) async {}
 }
 
 CaptainOrderOffer offer(
@@ -298,7 +296,6 @@ void main() {
             FixedOfferRepository([for (var i = 1; i <= count; i++) offer(i)]),
           ),
           AcceptOrderOffer(FixedOfferRepository(const [])),
-          DeclineOrderOffer(FixedOfferRepository(const [])),
           () => true,
         );
         addTearDown(cubit.close);

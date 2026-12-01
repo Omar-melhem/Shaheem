@@ -1,4 +1,6 @@
-// Use cases: load the captain's actionable offers and accept or decline one.
+// Use cases: load the captain's actionable offers and accept one. There is
+// no decline/reject command (owner decision 2026-12-02): an unanswered offer
+// simply expires on the server.
 
 import 'dart:async';
 
@@ -33,7 +35,7 @@ final class EligibleOffersFailure extends EligibleOffersResult {
   const EligibleOffersFailure();
 }
 
-/// Outcome of [AcceptOrderOffer] and [DeclineOrderOffer].
+/// Outcome of [AcceptOrderOffer].
 sealed class OfferCommandResult {
   const OfferCommandResult();
 }
@@ -131,20 +133,4 @@ class AcceptOrderOffer {
 
   Future<OfferCommandResult> call(String offerId) =>
       _command(() => _repository.acceptOffer(offerId), timeout);
-}
-
-/// Declines an offer for this captain only.
-class DeclineOrderOffer {
-  const DeclineOrderOffer(
-    this._repository, {
-    this.timeout = const Duration(seconds: 20),
-  });
-
-  final OrderOfferRepository _repository;
-
-  /// Safety net if the server never answers (the outcome is then unknown).
-  final Duration timeout;
-
-  Future<OfferCommandResult> call(String offerId) =>
-      _command(() => _repository.declineOffer(offerId), timeout);
 }

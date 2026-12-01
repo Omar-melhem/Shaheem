@@ -75,6 +75,7 @@ class ActiveOrder {
     this.customerName,
     this.deliveryNotes,
     this.deliveryFeeFils,
+    this.pickupArrivedAt,
   });
 
   /// Backend identifier of the order.
@@ -135,6 +136,16 @@ class ActiveOrder {
   /// when the server did not send it — shown as unavailable, never as 0.
   /// An explicit 0 is a real value.
   final int? deliveryFeeFils;
+
+  /// The first time the server recorded «وصلت للمتجر» for this order (owner
+  /// decision 2026-12-02), or null before arrival. It is a recorded field
+  /// on the pickup leg, not a new status: the server sets it once, a repeat
+  /// returns the same value, and reassignment never clears it.
+  final DateTime? pickupArrivedAt;
+
+  /// Whether the server has recorded the captain's arrival at the shop.
+  /// «تم الاستلام» is offered only after this (arrival comes first).
+  bool get hasArrivedAtPickup => pickupArrivedAt != null;
 
   /// Which leg of the journey this order is in.
   ActiveOrderLeg get leg => status.leg;

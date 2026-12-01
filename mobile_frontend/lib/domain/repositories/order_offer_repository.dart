@@ -29,9 +29,7 @@ abstract interface class OrderOfferRepository {
   /// `OrderOfferException`s when the outcome is unknown.
   Future<void> acceptOffer(String offerId);
 
-  /// Declines the offer **for this captain only**; it never cancels the
-  /// merchant's order. Returns only after the server confirmed it.
-  ///
-  /// Throws like [acceptOffer].
-  Future<void> declineOffer(String offerId);
+  // No decline/reject command (owner decision 2026-12-02): captains never
+  // reject or cancel; ignoring an offer lets it expire on the server.
+  // Historical declines stay readable through `OrderHistoryRepository`.
 }

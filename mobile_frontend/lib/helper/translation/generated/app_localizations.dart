@@ -662,6 +662,18 @@ abstract class AppLocalizations {
   /// **'خدمة تحديد الموقع غير متاحة بعد.'**
   String get locationNotConfigured;
 
+  /// Current Order pickup leg (owner decision 2026-12-02): records the captain's first arrival at the shop. Separate from pickup; the server records the time once.
+  ///
+  /// In ar, this message translates to:
+  /// **'وصلت للمتجر'**
+  String get pickupArriveAction;
+
+  /// Current Order pickup leg: shown after the server recorded the arrival, above «تم الاستلام».
+  ///
+  /// In ar, this message translates to:
+  /// **'تم تسجيل وصولك إلى المتجر.'**
+  String get pickupArrivedNote;
+
   /// Current Order pickup leg (D-A81): sends the pickup confirmation directly, with no verification code. The order shows as picked up only after the server confirms.
   ///
   /// In ar, this message translates to:
@@ -1387,12 +1399,6 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'تم قبول الطلب. تابعه من «الطلب الحالي».'**
   String get offersAcceptedMessage;
-
-  /// Shown after the server confirmed the decline (for this captain only) (Task 26).
-  ///
-  /// In ar, this message translates to:
-  /// **'تم رفض العرض.'**
-  String get offersDeclinedMessage;
 
   /// Primary action of an order offer card: accept the offer (Task 26).
   ///

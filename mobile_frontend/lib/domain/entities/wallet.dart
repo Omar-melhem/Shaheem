@@ -76,10 +76,12 @@ class CaptainDeliveryStatistics {
   /// Successfully completed deliveries since the captain started work.
   final int deliveredCount;
 
-  /// Lifetime earnings in fils, or null while unavailable. The formula
-  /// (gross delivered fees or net after commission) is an open owner
-  /// decision (D-P36), so no source fills this yet and the UI shows
-  /// "unavailable"; it is never a computed or zero stand-in. Distinct from
-  /// the wallet balance and from recharge credits.
+  /// Lifetime **net** earnings in fils, computed by the server (owner
+  /// decision 2026-12-02, resolving D-P36): Σ(full delivery fee − the
+  /// commission snapshot locked on that order) over the deliveries this
+  /// captain completed. Never wallet recharges, goods value or fuel. Null
+  /// while unavailable — including when a historical commission snapshot
+  /// is missing — and then shown as unavailable, never as a computed or zero
+  /// stand-in. The app never recomputes it.
   final int? earningsFils;
 }

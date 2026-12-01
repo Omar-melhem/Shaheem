@@ -17,9 +17,20 @@ import 'package:mobile_frontend/domain/entities/order_workflow.dart';
 /// key for a new attempt. Implementations map failures to
 /// `OrderWorkflowException` subtypes.
 abstract interface class OrderWorkflowRepository {
+  /// Records «وصلت للمتجر» for [target] on the pickup leg (owner decision
+  /// 2026-12-02). The server stores the **first** arrival time from its own
+  /// clock, idempotently (a repeat returns the same time), under a lock on
+  /// the order so a concurrent merchant cancellation and the arrival cannot
+  /// both win. No GPS proximity or code is involved. Returns the
+  /// authoritative order with `pickupArrivedAt` set.
+  Future<ActiveOrder> arriveAtPickup(
+    OrderCommandTarget target, {
+    required String operationKey,
+  });
+
   /// Confirms that the captain picked up [target] from the merchant. No
   /// verification code is sent: the server validates the session,
-  /// assignment and stage. Returns the authoritative order after a
+  /// assignment, stage and that arrival was recorded first. Returns the authoritative order after a
   /// confirmed pickup (status `picked_up`).
   Future<ActiveOrder> confirmPickup(
     OrderCommandTarget target, {

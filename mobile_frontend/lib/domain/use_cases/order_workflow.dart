@@ -1,5 +1,6 @@
-// Use cases of the active-delivery workflow: confirm pickup, start
-// delivery, complete delivery and reconcile an unknown outcome (D-A81).
+// Use cases of the active-delivery workflow: record arrival at the shop,
+// confirm pickup, start delivery, complete delivery and reconcile an unknown
+// outcome (D-A81, owner decision 2026-12-02).
 
 import 'dart:async';
 import 'dart:math';
@@ -85,6 +86,27 @@ String secureOperationKey() {
     16,
     (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
   ).join();
+}
+
+/// Records «وصلت للمتجر» (owner decision 2026-12-02): a separate step before
+/// «تم الاستلام». The server records the first arrival time; a timeout or
+/// lost answer is [OrderCommandUnconfirmed], never an arrival.
+class ArriveAtPickup {
+  const ArriveAtPickup(
+    this._repository, {
+    this.timeout = const Duration(seconds: 20),
+  });
+
+  final OrderWorkflowRepository _repository;
+  final Duration timeout;
+
+  Future<OrderCommandResult<ActiveOrder>> call(
+    OrderCommandTarget target, {
+    required String operationKey,
+  }) => _command(
+    () => _repository.arriveAtPickup(target, operationKey: operationKey),
+    timeout,
+  );
 }
 
 /// Confirms the pickup («تم الاستلام») without any verification code. The

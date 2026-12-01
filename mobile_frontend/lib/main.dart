@@ -235,6 +235,7 @@ class _MainAppState extends State<MainApp> {
     _currentOrderCubit = CurrentOrderCubit(
       GetActiveOrder(widget.activeOrderRepository),
       GetCaptainLocation(widget.captainLocationRepository),
+      arriveAtPickup: ArriveAtPickup(widget.orderWorkflowRepository),
       confirmPickup: ConfirmPickup(widget.orderWorkflowRepository),
       startDelivery: StartDelivery(widget.orderWorkflowRepository),
       completeDelivery: CompleteDelivery(widget.orderWorkflowRepository),
@@ -268,7 +269,6 @@ class _MainAppState extends State<MainApp> {
       availabilityPermissions: widget.availabilityPermissions,
       getEligibleOffers: GetEligibleOffers(widget.orderOfferRepository),
       acceptOrderOffer: AcceptOrderOffer(widget.orderOfferRepository),
-      declineOrderOffer: DeclineOrderOffer(widget.orderOfferRepository),
       getWallet: GetWallet(widget.walletRepository),
       getDeliveryStatistics: GetDeliveryStatistics(widget.walletRepository),
       getDeclinedOffers: GetDeclinedOffers(widget.orderHistoryRepository),

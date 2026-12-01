@@ -61,7 +61,6 @@ class PendingOffersHeader extends StatelessWidget {
             child: Text(
               switch (message) {
                 PendingOffersMessage.accepted => l10n.offersAcceptedMessage,
-                PendingOffersMessage.declined => l10n.offersDeclinedMessage,
               },
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: AppColor.textPrimary,

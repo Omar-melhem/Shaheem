@@ -44,9 +44,6 @@ class CountingOfferRepository implements OrderOfferRepository {
 
   @override
   Future<void> acceptOffer(String offerId) async {}
-
-  @override
-  Future<void> declineOffer(String offerId) async {}
 }
 
 CaptainOrderOffer offer(int i) => CaptainOrderOffer(
@@ -143,7 +140,6 @@ void main() {
       offers = PendingOffersCubit(
         GetEligibleOffers(offersRepo),
         AcceptOrderOffer(offersRepo),
-        DeclineOrderOffer(offersRepo),
         () => session.state is SessionAuthenticated,
       );
       addTearDown(offers.close);

@@ -46,6 +46,9 @@ ActiveOrder order({
   String? phone,
   String? area = 'الدوار السابع',
   String? assignment = 'a-1',
+  // Most pickup tests start after «وصلت للمتجر»; the arrival tests pass null.
+  DateTime? arrivedAt,
+  bool arrived = true,
 }) => ActiveOrder(
   orderId: id,
   restaurantName: 'مطعم الاختبار',
@@ -57,7 +60,10 @@ ActiveOrder order({
   customerName: 'سارة',
   deliveryNotes: 'الطابق الثالث',
   deliveryFeeFils: 3000,
+  pickupArrivedAt: arrivedAt ?? (arrived ? _arrivedAt : null),
 );
+
+final DateTime _arrivedAt = DateTime.utc(2026, 12, 2, 10);
 
 ActiveOrder advanced(ActiveOrder o, ActiveOrderStatus status) => ActiveOrder(
   orderId: o.orderId,
@@ -70,6 +76,7 @@ ActiveOrder advanced(ActiveOrder o, ActiveOrderStatus status) => ActiveOrder(
   customerName: o.customerName,
   deliveryNotes: o.deliveryNotes,
   deliveryFeeFils: o.deliveryFeeFils,
+  pickupArrivedAt: o.pickupArrivedAt,
 );
 
 /// A server-like workflow over [orders] (test data only). Pickup takes no
@@ -86,6 +93,7 @@ class FakeWorkflow implements OrderWorkflowRepository {
   Object? error;
 
   final keys = <String>[];
+  int arriveCalls = 0;
   int pickupCalls = 0;
   int startCalls = 0;
   int completeCalls = 0;
@@ -102,6 +110,40 @@ class FakeWorkflow implements OrderWorkflowRepository {
     }
   }
 
+  /// Like a server: records the first arrival once on the pickup leg; a
+  /// repeat returns the same order.
+  @override
+  Future<ActiveOrder> arriveAtPickup(
+    OrderCommandTarget target, {
+    required String operationKey,
+  }) async {
+    arriveCalls++;
+    keys.add(operationKey);
+    await _wait();
+    final current = orders.order;
+    if (current == null ||
+        current.orderId != target.orderId ||
+        current.leg != ActiveOrderLeg.pickup) {
+      throw const OrderStateConflictException();
+    }
+    if (current.hasArrivedAtPickup) return current;
+    final next = ActiveOrder(
+      orderId: current.orderId,
+      restaurantName: current.restaurantName,
+      status: current.status,
+      assignmentRef: current.assignmentRef,
+      pickupLocation: current.pickupLocation,
+      deliveryAreaName: current.deliveryAreaName,
+      customerPhone: current.customerPhone,
+      customerName: current.customerName,
+      deliveryNotes: current.deliveryNotes,
+      deliveryFeeFils: current.deliveryFeeFils,
+      pickupArrivedAt: DateTime.utc(2026, 12, 2, 9, 30),
+    );
+    orders.order = next;
+    return next;
+  }
+
   @override
   Future<ActiveOrder> confirmPickup(
     OrderCommandTarget target, {
@@ -114,7 +156,8 @@ class FakeWorkflow implements OrderWorkflowRepository {
     if (current == null ||
         current.orderId != target.orderId ||
         current.assignmentRef != target.assignmentRef ||
-        current.leg != ActiveOrderLeg.pickup) {
+        current.leg != ActiveOrderLeg.pickup ||
+        !current.hasArrivedAtPickup) {
       throw const OrderStateConflictException();
     }
     final next = advanced(orders.order!, ActiveOrderStatus.pickedUp);
@@ -167,6 +210,7 @@ CurrentOrderCubit buildCubit(
   final cubit = CurrentOrderCubit(
     GetActiveOrder(orders),
     GetCaptainLocation(const CaptainLocationRepositoryPlaceholder()),
+    arriveAtPickup: ArriveAtPickup(workflow, timeout: timeout),
     confirmPickup: ConfirmPickup(workflow, timeout: timeout),
     startDelivery: StartDelivery(workflow, timeout: timeout),
     completeDelivery: CompleteDelivery(workflow, timeout: timeout),
@@ -211,6 +255,40 @@ void main() {
       // Picked up: pickup cannot be sent again.
       await cubit.confirmPickup();
       expect(workflow.pickupCalls, 1);
+    });
+
+    // Owner decision 2026-12-02: «وصلت للمتجر» comes first, is confirmed by
+    // the server, is idempotent and needs no PIN or GPS proximity.
+    test(
+      '«وصلت للمتجر» is required before «تم الاستلام» and is sent once',
+      () async {
+        orders.order = order(arrived: false);
+        final cubit = buildCubit(orders, workflow);
+        await cubit.load();
+        expect(active(cubit).order.hasArrivedAtPickup, isFalse);
+        // Pickup before arrival sends nothing (the server would refuse too).
+        await cubit.confirmPickup();
+        expect(workflow.pickupCalls, 0);
+        await cubit.arriveAtPickup();
+        expect(workflow.arriveCalls, 1);
+        expect(active(cubit).order.hasArrivedAtPickup, isTrue);
+        expect(active(cubit).order.status, ActiveOrderStatus.accepted);
+        // Already arrived: no second arrival command.
+        await cubit.arriveAtPickup();
+        expect(workflow.arriveCalls, 1);
+        await cubit.confirmPickup();
+        expect(active(cubit).order.status, ActiveOrderStatus.pickedUp);
+      },
+    );
+
+    test('an unconfirmed arrival is never shown as arrived', () async {
+      orders.order = order(arrived: false);
+      workflow.error = TimeoutException('lost');
+      final cubit = buildCubit(orders, workflow);
+      await cubit.load();
+      await cubit.arriveAtPickup();
+      expect(active(cubit).order.hasArrivedAtPickup, isFalse);
+      expect(active(cubit).command?.action, OrderWorkflowAction.arriveAtPickup);
     });
 
     test('rapid pickup taps send one command', () async {
