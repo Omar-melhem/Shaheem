@@ -21,12 +21,44 @@ interface PhotonFeature {
   properties: { osm_type?: string; osm_id?: number; name?: string; street?: string; housenumber?: string; district?: string; locality?: string; city?: string };
 }
 
-export async function searchPlaces(query: string, signal?: AbortSignal): Promise<PlaceResult[]> {
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6&bbox=${AMMAN_BBOX}&${BIAS}`;
-  const res = await fetch(url, { signal });
+/** A slow public service must not leave the search spinning forever. */
+const SEARCH_TIMEOUT_MS = 8000;
+
+/** Fetch that gives up after `SEARCH_TIMEOUT_MS`; a caller abort still reads as an AbortError. */
+async function fetchWithTimeout(url: string, signal?: AbortSignal): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, SEARCH_TIMEOUT_MS);
+  const forward = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  signal?.addEventListener('abort', forward);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } catch (err) {
+    if (timedOut) throw new Error('place search timed out');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', forward);
+  }
+}
+
+const isCoordinatePair = (c: unknown): c is [number, number] =>
+  Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[1]) <= 90 && Math.abs(c[0]) <= 180;
+
+/**
+ * `bounded` (default) keeps results inside Amman for customer destinations. Merchant registration
+ * passes `bounded: false`: a shop may be registered anywhere (owner, 2026-11-25); results are
+ * only ranked nearer Amman, never filtered by it.
+ */
+export async function searchPlaces(query: string, signal?: AbortSignal, options: { bounded?: boolean } = {}): Promise<PlaceResult[]> {
+  const bbox = options.bounded === false ? '' : `&bbox=${AMMAN_BBOX}`;
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6${bbox}&${BIAS}`;
+  const res = await fetchWithTimeout(url, signal);
   if (!res.ok) throw new Error(`place search failed: ${res.status}`);
   const json = (await res.json()) as { features?: PhotonFeature[] };
-  return (json.features ?? [])
+  return (Array.isArray(json.features) ? json.features : [])
+    .filter((f) => isCoordinatePair(f?.geometry?.coordinates) && !!f.properties)
     .map((f) => {
       const p = f.properties;
       const name = p.name ?? [p.street, p.housenumber].filter(Boolean).join(' ');

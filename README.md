@@ -9,12 +9,17 @@ official SHAHM logo and brand palette.
 
 ## Run
 
-Requires Node.js 20 or newer.
+The React web project lives in `web_frontend/`; the Flutter captain app lives in
+`mobile_frontend/`. Run web commands from `web_frontend/`.
+
+The web test tools require Node.js 22.22.2+, 24.15.0+, or 26+ (supported release lines).
 
 ```bash
+cd web_frontend
 npm install
 npm run dev        # http://localhost:5173
-npm test           # business-rule checks (tests/logic.test.ts)
+npm test           # Vitest business-rule and component tests
+npm run coverage   # tests with coverage thresholds
 npm run build      # type-check (src + tests) + production build
 ```
 

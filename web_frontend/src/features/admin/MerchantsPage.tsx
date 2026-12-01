@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Marker } from 'react-leaflet';
-import { Eye, History, Plus, Power, Store, Pencil, Tags } from 'lucide-react';
-import { useAppStore } from '@/application/store';
+import { Eye, History, Plus, Power, RotateCcw, Store, Pencil, Tags } from 'lucide-react';
+import { useAppStore } from '@/app/state';
 import { MERCHANT_CATEGORIES, type Merchant, type MerchantCategory } from '@/domain/types';
 import { cityName } from '@/domain/cities';
 import { formatMoney } from '@/domain/money';
@@ -14,16 +14,17 @@ import { merchantIcon } from '@/shared/components/map/markers';
 import { reportResult } from '@/shared/components/toast';
 import { formatDate, formatDateTime } from '@/shared/lib/format';
 import { MerchantCategoryBadge } from '@/features/merchants/MerchantCategoryBadge';
-import { CATEGORY_LABEL, UNCATEGORIZED_LABEL } from '@/features/merchants/categories';
+import { CATEGORY_LABEL, needsCategoryReview } from '@/features/merchants/categories';
 import { MerchantFormDialog } from './merchants/MerchantFormDialog';
+import { DuplicateUsernamesNotice } from './DuplicateUsernamesNotice';
 
 const HEADERS = ['النشاط التجاري', 'الفئة', 'الهاتف', 'العنوان', 'الطلبات', 'الحالة'];
 const LEGEND = [
-  { icon: <Eye />, label: 'عرض التفاصيل' },
-  { icon: <Tags />, label: 'مناطق التوصيل والأسعار' },
-  { icon: <History />, label: 'طلبات التاجر' },
-  { icon: <Pencil />, label: 'تعديل البيانات' },
-  { icon: <Power />, label: 'تفعيل / إيقاف الحساب' },
+  { icon: <Eye />, label: 'عرض التفاصيل', description: 'ملف التاجر وموقع الاستلام وآخر طلباته.' },
+  { icon: <Tags />, label: 'المناطق والأسعار', description: 'تفعيل مناطق التوصيل وتحديد سعر كل منطقة لهذا التاجر.' },
+  { icon: <History />, label: 'طلبات التاجر', description: 'صفحة الطلبات مصفّاة على هذا التاجر.' },
+  { icon: <Pencil />, label: 'تعديل البيانات', description: 'الاسم والفئة والهاتف والعنوان وبيانات الدخول.' },
+  { icon: <Power />, label: 'تفعيل / إيقاف الحساب', description: 'يطلب تأكيداً أولاً. التاجر الموقوف لا يستطيع إنشاء طلبات جديدة.' },
 ];
 
 export function MerchantsPage() {
@@ -33,7 +34,8 @@ export function MerchantsPage() {
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<Merchant | 'new' | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [category, setCategory] = useState<MerchantCategory | 'none' | ''>('');
+  // A category, «review» (uncategorised or a legacy category), or all.
+  const [category, setCategory] = useState<MerchantCategory | 'review' | ''>('');
   const [toggling, setToggling] = useState<Merchant | null>(null);
 
   useEffect(() => {
@@ -44,7 +46,7 @@ export function MerchantsPage() {
   }, [params, setParams]);
 
   const filtered = merchants
-    .filter((m) => !category || (category === 'none' ? !m.category : m.category === category))
+    .filter((m) => !category || (category === 'review' ? needsCategoryReview(m.category) : m.category === category))
     .filter((m) => !q.trim() || [m.businessName, m.phone, m.address].some((v) => v.includes(q.trim())));
 
   return (
@@ -54,29 +56,34 @@ export function MerchantsPage() {
         description="تسجيل التجار وإدارتهم. موقع الاستلام يُحفظ في ملف التاجر فلا يحتاج لإدخاله مع كل طلب."
         actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>إضافة تاجر</Button>}
       />
+      <DuplicateUsernamesNotice />
       <Card className="mb-4 flex flex-wrap gap-3 p-4">
-        <SearchField label="بحث في التجار" className="min-w-[220px] max-w-md flex-1" placeholder="ابحث بالاسم أو الهاتف أو العنوان" value={q} onChange={(e) => setQ(e.target.value)} />
+        <SearchField label="بحث في التجار" className="min-w-0 w-full sm:w-auto sm:min-w-[200px] max-w-md flex-1" placeholder="ابحث بالاسم أو الهاتف أو العنوان" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="w-full sm:w-56">
-          <Select aria-label="تصفية حسب فئة النشاط" value={category} onChange={(e) => setCategory(e.target.value as MerchantCategory | 'none' | '')}>
+          <Select aria-label="تصفية حسب فئة النشاط" value={category} onChange={(e) => setCategory(e.target.value as MerchantCategory | 'review' | '')}>
           <option value="">كل الفئات</option>
           {MERCHANT_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
-          <option value="none">{UNCATEGORIZED_LABEL}</option>
+          <option value="review">يحتاج تصنيف</option>
           </Select>
         </div>
       </Card>
-      <Card className="overflow-hidden">
+      <Card>
         {filtered.length === 0 ? (
-          <EmptyState icon={<Store className="h-6 w-6" />} title="لا يوجد تجار مطابقون" />
+          <EmptyState
+            icon={<Store className="h-6 w-6" />}
+            title="لا يوجد تجار مطابقون"
+            action={(q.trim() || category) && <Button variant="outline" icon={<RotateCcw className="h-4 w-4" />} onClick={() => { setQ(''); setCategory(''); }}>مسح الفلاتر</Button>}
+          />
         ) : (
-          <DataTable headers={HEADERS} actionsLegend={LEGEND} minWidth={900}>
+          <DataTable headers={HEADERS} actionsLegend={LEGEND} legendTitle="شرح إجراءات التجار" toolbar={<span aria-live="polite">{filtered.length} من {merchants.length} تاجر</span>} minWidth={900}>
             {filtered.map((m) => (
               <tr key={m.id}>
                 <td className="px-4 py-3">
                   <p className="font-bold text-ink">{m.businessName}</p>
-                  <p className="text-xs text-ink-muted">منذ {formatDate(m.createdAt)}</p>
+                  <p className="whitespace-nowrap text-xs text-ink-muted">منذ {formatDate(m.createdAt)}</p>
                 </td>
                 <td className="px-4 py-3"><MerchantCategoryBadge category={m.category} /></td>
-                <td className="whitespace-nowrap px-4 py-3" dir="ltr" style={{ textAlign: 'right' }}>{m.phone}</td>
+                <td className="whitespace-nowrap px-4 py-3"><span dir="ltr">{m.phone}</span></td>
                 <td className="max-w-[220px] truncate px-4 py-3">{m.address}</td>
                 <td className="px-4 py-3">{orders.filter((o) => o.merchantId === m.id).length}</td>
                 <td className="px-4 py-3">
@@ -148,7 +155,7 @@ function MerchantDetailDrawer({ merchantId, onClose, onEdit }: { merchantId: str
         <Toggle checked={merchant.status === 'active'} onChange={() => setConfirm(true)} label="حساب التاجر مفعّل" description="التاجر غير المفعّل لا يستطيع طلب كابتن" />
       </Card>
       <BaseMap className="h-48" center={merchant.pickup} zoom={15} label="موقع الاستلام">
-        <Marker position={[merchant.pickup.lat, merchant.pickup.lng]} icon={merchantIcon()} />
+        <Marker position={[merchant.pickup.lat, merchant.pickup.lng]} icon={merchantIcon()} title="موقع الاستلام" />
       </BaseMap>
       <Card className="px-4 py-2">
         <dl className="divide-y divide-cream-dark">

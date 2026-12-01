@@ -1,158 +1,100 @@
-import type { DeliveryOrder, ID } from '@/domain/types';
-import { FINAL_STATUSES, isActiveDelivery, isInQueue, isOffering } from '@/domain/orderStatus';
+import type { DeliveryOrder, ID, Money, WalletTransaction } from '@/domain/types';
+import { realizedCommission } from '@/domain/wallet';
+import { FINAL_STATUSES, countByGroup, isActiveDelivery } from '@/domain/orderStatus';
 import { ammanDayKey } from '@/domain/time';
-import type { LocationFreshness } from '@/domain/location';
 
-/** The slice of a Captain view the overview needs (keeps this module free of React hooks). */
-export interface CaptainSnapshot {
-  opStatus: 'inactive' | 'offline' | 'busy' | 'available';
-  eligible: boolean;
-  freshness: LocationFreshness;
-}
-
-export interface DashboardInput {
-  orders: DeliveryOrder[];
-  merchantCount: number;
-  captains: CaptainSnapshot[];
-  publicBroadcast: boolean;
-}
-
+/** Group counts come from `countByGroup`, the same helper the distribution center uses. */
 export interface OperationalKpis {
-  queue: number;
+  pendingDispatch: number;
+  needsAdmin: number;
   offered: number;
   activeDeliveries: number;
   deliveredToday: number;
+  /** «الطلبات المؤجلة اليوم»: see `scheduledForToday`. */
+  scheduledToday: number;
 }
 
 export interface PlatformKpis {
-  availableNow: number;
-  /** Denominator for «المتاحون الآن»: active (not deactivated) Captain accounts. */
-  activeCaptainAccounts: number;
   merchants: number;
   captains: number;
 }
 
-export type AvailabilitySummary = Record<CaptainSnapshot['opStatus'], number>;
-
-export interface ActivityDay {
-  dayKey: string;
-  /** A timestamp inside that Amman day, for formatting the label. */
-  at: number;
-  created: number;
-  delivered: number;
+/**
+ * Today's scheduled workload: scheduled (مؤجل) orders whose pickup falls on the Amman calendar
+ * day of `now` — by pickup time, never by creation time. Every status counts (waiting, offered,
+ * delivering, delivered) except cancelled. Immediate orders never count. Each order counts once.
+ */
+export function scheduledForToday(orders: DeliveryOrder[], now: number): number {
+  const today = ammanDayKey(now);
+  return orders.filter(
+    (o) => o.requestType === 'scheduled' && o.status !== 'cancelled' && o.scheduledPickupAt !== undefined && ammanDayKey(o.scheduledPickupAt) === today,
+  ).length;
 }
 
-export interface OperationalAlert {
-  id: string;
-  tone: 'warning' | 'danger';
-  title: string;
-  detail: string;
-  to: string;
-  actionLabel: string;
-}
-
-export const ACTIVITY_DAYS = 7;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** «مؤشرات التشغيل»: the four live order counts. «Today» is the Amman calendar day. */
+/** «مؤشرات التشغيل»: the live order counts. «Today» is the Amman calendar day. */
 export function operationalKpis(orders: DeliveryOrder[], now: number): OperationalKpis {
   const today = ammanDayKey(now);
+  const groups = countByGroup(orders);
   return {
-    queue: orders.filter((o) => isInQueue(o.status)).length,
-    offered: orders.filter((o) => isOffering(o.status)).length,
-    activeDeliveries: orders.filter((o) => isActiveDelivery(o.status)).length,
+    pendingDispatch: groups.pending_dispatch,
+    needsAdmin: groups.needs_admin,
+    offered: groups.offered,
+    activeDeliveries: groups.active,
     deliveredToday: orders.filter((o) => o.status === 'delivered' && o.deliveredAt !== undefined && ammanDayKey(o.deliveredAt) === today).length,
+    scheduledToday: scheduledForToday(orders, now),
   };
 }
 
-/** «حسابات المنصة»: available Captains out of active accounts, plus account totals. */
-export function platformKpis(input: Pick<DashboardInput, 'merchantCount' | 'captains'>): PlatformKpis {
-  return {
-    availableNow: input.captains.filter((c) => c.opStatus === 'available').length,
-    activeCaptainAccounts: input.captains.filter((c) => c.opStatus !== 'inactive').length,
-    merchants: input.merchantCount,
-    captains: input.captains.length,
-  };
-}
-
-export function availabilitySummary(captains: CaptainSnapshot[]): AvailabilitySummary {
-  const summary: AvailabilitySummary = { available: 0, busy: 0, offline: 0, inactive: 0 };
-  for (const c of captains) summary[c.opStatus] += 1;
-  return summary;
-}
-
-/** Orders created and delivered per Amman day, oldest first, from real order timestamps only. */
-export function orderActivity(orders: DeliveryOrder[], now: number, days = ACTIVITY_DAYS): ActivityDay[] {
-  const result: ActivityDay[] = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const at = now - i * DAY_MS;
-    result.push({ dayKey: ammanDayKey(at), at, created: 0, delivered: 0 });
-  }
-  const byKey = new Map(result.map((d) => [d.dayKey, d]));
-  for (const o of orders) {
-    const created = byKey.get(ammanDayKey(o.createdAt));
-    if (created) created.created += 1;
-    if (o.status === 'delivered' && o.deliveredAt !== undefined) {
-      const delivered = byKey.get(ammanDayKey(o.deliveredAt));
-      if (delivered) delivered.delivered += 1;
-    }
-  }
-  return result;
-}
-
-/** Only alerts the data actually supports, each with the page that resolves it. */
-export function operationalAlerts(input: DashboardInput): OperationalAlert[] {
-  const alerts: OperationalAlert[] = [];
-  const waiting = input.orders.filter((o) => isInQueue(o.status)).length;
-  const offered = input.orders.filter((o) => isOffering(o.status)).length;
-  const eligible = input.captains.filter((c) => c.eligible).length;
-  const blindDeliveries = input.captains.filter((c) => c.opStatus === 'busy' && (c.freshness === 'stale' || c.freshness === 'none')).length;
-
-  if (!input.publicBroadcast) {
-    alerts.push({
-      id: 'broadcast-off', tone: 'warning', title: 'البث العام متوقف',
-      detail: 'الطلبات الجديدة لا تُعرض على الكباتن وتبقى في طابور الإدارة حتى تُسند يدوياً أو يُعاد تفعيل البث.',
-      to: '/admin/dispatch', actionLabel: 'مركز التوزيع',
-    });
-  }
-  if (waiting > 0) {
-    alerts.push({
-      id: 'queue', tone: 'warning', title: `${waiting} طلب بانتظار التوزيع`,
-      detail: 'طلبات لم تُعرض أو انتهت جولاتها دون قبول، وتحتاج إسناداً من الإدارة.',
-      to: '/admin/dispatch', actionLabel: 'إسناد الطلبات',
-    });
-  }
-  if (waiting + offered > 0 && eligible === 0) {
-    alerts.push({
-      id: 'no-eligible', tone: 'danger', title: 'لا يوجد كابتن مؤهل الآن',
-      detail: 'هناك طلبات تنتظر كابتناً ولا يوجد أي كابتن يستوفي شروط استقبال العروض (التوفر، الحساب، المحفظة، الموقع).',
-      to: '/admin/captains', actionLabel: 'الكباتن',
-    });
-  }
-  if (blindDeliveries > 0) {
-    alerts.push({
-      id: 'gps', tone: 'danger', title: `${blindDeliveries} توصيل بلا موقع حديث`,
-      detail: 'آخر موقع لكابتن أثناء التوصيل قديم أو غير متوفر؛ لا يمكن متابعة مكانه الآن.',
-      to: '/admin/map', actionLabel: 'الخريطة الحية',
-    });
-  }
-  return alerts;
+/** «حسابات المنصة»: account totals only (availability is shown on the Captains page and live map). */
+export function platformKpis(input: { merchantCount: number; captainCount: number }): PlatformKpis {
+  return { merchants: input.merchantCount, captains: input.captainCount };
 }
 
 export interface MerchantOrderOverview {
-  /** Not delivered or cancelled yet, newest update first. */
+  /** Assigned to a Captain and on the way (accepted → on the way), newest update first. */
   active: DeliveryOrder[];
+  /** Not finished and no Captain yet (waiting, offered or back with Admin), newest update first. */
+  waiting: DeliveryOrder[];
   /** Delivered or cancelled, newest first. */
   history: DeliveryOrder[];
 }
 
 export const MERCHANT_RECENT_PREVIEW = 3;
 
-/** One Merchant's orders only (isolation), split into active and finished. */
+const hasCaptain = (o: DeliveryOrder) => !!o.captainId && isActiveDelivery(o.status);
+const byLatestUpdate = (a: DeliveryOrder, b: DeliveryOrder) => b.updatedAt - a.updatedAt;
+
+/** One Merchant's orders only (isolation), split into active (with a Captain), waiting for a Captain, and finished. */
 export function merchantOrderOverview(orders: DeliveryOrder[], merchantId: ID | undefined): MerchantOrderOverview {
   const mine = orders.filter((o) => o.merchantId === merchantId);
+  const open = mine.filter((o) => !FINAL_STATUSES.includes(o.status));
   return {
-    active: mine.filter((o) => !FINAL_STATUSES.includes(o.status)).sort((a, b) => b.updatedAt - a.updatedAt),
+    active: open.filter(hasCaptain).sort(byLatestUpdate),
+    waiting: open.filter((o) => !hasCaptain(o)).sort(byLatestUpdate),
     history: mine.filter((o) => FINAL_STATUSES.includes(o.status)).sort((a, b) => b.createdAt - a.createdAt),
+  };
+}
+
+export type RevenuePeriod = 'today' | 'month' | 'all';
+export const REVENUE_PERIOD_LABEL: Record<RevenuePeriod, string> = { today: 'اليوم', month: 'هذا الشهر', all: 'الإجمالي' };
+
+export interface CommissionRevenue {
+  amount: Money;
+  /** Delivered orders whose commission is in `amount`. */
+  orders: number;
+}
+
+/**
+ * «أرباح شهم»: commission finalised on delivered orders, by the Amman calendar day or month of the
+ * debit. Top-ups, holds on undelivered orders and «مجموع الطلب» are never included. Gross
+ * commission revenue, not net profit.
+ */
+export function commissionRevenue(walletTx: WalletTransaction[], now: number, period: RevenuePeriod): CommissionRevenue {
+  const today = ammanDayKey(now);
+  const inPeriod = (t: WalletTransaction) =>
+    period === 'all' ? true : period === 'today' ? ammanDayKey(t.createdAt) === today : ammanDayKey(t.createdAt).slice(0, 7) === today.slice(0, 7);
+  return {
+    amount: realizedCommission(walletTx, inPeriod),
+    orders: walletTx.filter((t) => t.type === 'commission_debit' && inPeriod(t)).length,
   };
 }

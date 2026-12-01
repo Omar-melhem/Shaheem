@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { useSignOut } from '@/features/auth/hooks/useSignOut';
-import { useSession } from '@/application/session';
+import { useConfirmedSignOut } from '@/features/auth/hooks/useConfirmedSignOut';
+import { useSession } from '@/app/session';
 import { Bell, History, LogOut, Navigation, Package, User, Wallet } from 'lucide-react';
-import { useAppStore } from '@/application/store';
-import { useCaptainViews, useNow } from '@/application/hooks';
+import { useAppStore } from '@/app/state';
+import { useCaptainViews, useNow } from '@/shared/hooks/application';
 import { SimTag, Toggle } from '@/shared/components/ui';
 import { reportResult } from '@/shared/components/toast';
 import { cn } from '@/shared/lib/cn';
@@ -12,6 +12,7 @@ import { OffersTab } from './OffersTab';
 import { ActiveDeliveryTab } from './ActiveDeliveryTab';
 import { HistoryTab, WalletTab, ProfileTab } from './OtherTabs';
 import { GpsChip } from './GpsChip';
+import { DemoToolsButton } from '@/features/demo/DemoToolsButton';
 
 type Tab = 'offers' | 'active' | 'history' | 'wallet' | 'profile';
 
@@ -21,7 +22,7 @@ type Tab = 'offers' | 'active' | 'history' | 'wallet' | 'profile';
  */
 export function CaptainApp() {
   const captainId = useSession((s) => s.session?.id);
-  const signOut = useSignOut();
+  const { requestSignOut: signOut, signOutDialog } = useConfirmedSignOut();
   const now = useNow(1000);
   const views = useCaptainViews(now);
   const view = views.find((v) => v.captain.id === captainId);
@@ -46,13 +47,14 @@ export function CaptainApp() {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col items-center gap-4 bg-gradient-to-b from-cream to-cream-dark px-4 py-6 lg:flex-row lg:items-start lg:justify-center lg:gap-10">
-      <aside className="max-w-xs space-y-2 text-center lg:mt-24 lg:text-start">
+    <div className="flex min-h-screen flex-col items-center gap-4 bg-gradient-to-b from-cream to-cream-dark px-0 py-0 sm:px-4 sm:py-6 lg:flex-row lg:items-start lg:justify-center lg:gap-10">
+      <aside className="hidden max-w-xs space-y-2 text-center sm:block lg:mt-24 lg:text-start">
         <SimTag>معاينة محاكاة لتطبيق الكابتن</SimTag>
         <p className="text-sm text-ink-muted">التطبيق الفعلي تطبيق جوال مخصص لنظامي Android و iOS. هذه المعاينة تعرض التدفق نفسه داخل المتصفح لأغراض العرض.</p>
+        <DemoToolsButton variant="inline" />
       </aside>
 
-      <div className="relative flex h-[min(820px,calc(100vh-90px))] w-full max-w-[400px] flex-col overflow-hidden rounded-[2.5rem] border-[10px] border-ink bg-cream shadow-pop">
+      <div className="relative flex h-[100dvh] sm:h-[min(820px,calc(100dvh-90px))] w-full max-w-[400px] flex-col overflow-hidden sm:rounded-[2.5rem] sm:border-[10px] border-ink bg-cream shadow-pop">
         {/* status bar */}
         <div className="flex items-center justify-between bg-ink px-6 pb-1 pt-1.5 text-[11px] font-bold text-cream" dir="ltr">
           <span>{new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(now)}</span>
@@ -65,13 +67,17 @@ export function CaptainApp() {
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-lg font-extrabold">{c.fullName.charAt(0)}</div>
             <div className="min-w-0 flex-1">
-              <p className="truncate font-bold">{c.fullName}</p>
-              <p className="text-xs text-white/75">كابتن شهم</p>
+              <h1 className="truncate font-bold">{c.fullName}</h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-white/80">كابتن شهم</span>
+                <GpsChip captain={c} freshness={view.freshness} hasActive={!!activeOrder} />
+              </div>
             </div>
-            <GpsChip captain={c} freshness={view.freshness} hasActive={!!activeOrder} />
-            <button onClick={signOut} className="rounded-full bg-white/15 p-1.5 hover:bg-white/25" aria-label="تسجيل الخروج" title="تسجيل الخروج">
+            <span className="sm:hidden"><DemoToolsButton /></span>
+            <button onClick={signOut} className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" aria-label="تسجيل الخروج" title="تسجيل الخروج">
               <LogOut className="h-4 w-4" />
             </button>
+            {signOutDialog}
           </div>
           <div className="rounded-xl bg-white/10 px-3 py-2">
             <Toggle
@@ -79,12 +85,12 @@ export function CaptainApp() {
               disabled={c.status !== 'active'}
               onChange={(v) => reportResult(setCaptainAvailability(c.id, v), v ? 'أنت متاح الآن لاستقبال الطلبات' : 'أنت غير متاح الآن')}
               label={<span className="text-white">{c.availability === 'available' ? 'متاح لاستقبال الطلبات' : 'غير متاح'}</span>}
-              description={<span className="text-white/70">{c.status !== 'active' ? 'الحساب موقوف من الإدارة' : activeOrder ? 'لديك توصيل نشط' : 'بدّل لاستقبال العروض'}</span>}
+              description={<span className="text-white/90">{c.status !== 'active' ? 'الحساب موقوف من الإدارة' : activeOrder ? 'لديك توصيل نشط' : 'بدّل لاستقبال العروض'}</span>}
             />
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto">
+        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {effectiveTab === 'offers' && <OffersTab view={view} now={now} />}
           {effectiveTab === 'active' && <ActiveDeliveryTab captain={c} order={activeOrder} freshness={view.freshness} now={now} />}
           {effectiveTab === 'history' && <HistoryTab captainId={c.id} />}
@@ -92,17 +98,17 @@ export function CaptainApp() {
           {effectiveTab === 'profile' && <ProfileTab captain={c} />}
         </main>
 
-        <nav className="grid grid-cols-5 border-t border-cream-deep bg-white pb-2" aria-label="تنقل تطبيق الكابتن">
+        <nav className="grid grid-cols-5 border-t border-cream-deep bg-white pb-[max(0.5rem,env(safe-area-inset-bottom))]" aria-label="تنقل تطبيق الكابتن">
           {tabs.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
               aria-current={effectiveTab === t.id ? 'page' : undefined}
-              className={cn('relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-bold', effectiveTab === t.id ? 'text-primary' : 'text-ink-muted')}
+              className={cn('relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-bold', effectiveTab === t.id ? 'text-primary' : 'text-ink-muted')}
             >
               <t.icon className="h-5 w-5" aria-hidden />
               {t.label}
-              {t.badge && <span className="absolute end-3 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] text-white">{t.badge}</span>}
+              {t.badge && <span className="absolute end-3 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] text-white">{t.badge}</span>}
             </button>
           ))}
         </nav>

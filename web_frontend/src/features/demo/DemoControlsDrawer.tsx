@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { RotateCcw, SatelliteDish, WifiOff, MapPin } from 'lucide-react';
-import { useAppStore } from '@/application/store';
+import { useAppStore } from '@/app/state';
 import { Button, ConfirmDialog, Drawer, Field, Input, OpenDecision, Select, SimTag, Toggle } from '@/shared/components/ui';
 import { reportResult, toast } from '@/shared/components/toast';
 import { formatMoney, parseJodInput, filsToJod } from '@/domain/money';
@@ -26,7 +26,7 @@ export function DemoControlsDrawer({ open, onClose }: { open: boolean; onClose: 
       <section className="space-y-3 rounded-2xl bg-white p-4 shadow-card">
         <h3 className="font-bold">البيانات</h3>
         <Button variant="danger" icon={<RotateCcw className="h-4 w-4" />} onClick={() => setConfirmReset(true)}>
-          إعادة ضبط بيانات العرض
+          مسح كل البيانات
         </Button>
         <p className="text-xs text-ink-muted">تُحفظ البيانات في هذا المتصفح فقط (localStorage). يمكن فتح الإدارة والتاجر والكابتن في تبويبات منفصلة في نفس المتصفح وستتزامن تلقائياً، لكنها لا تتزامن بين أجهزة مختلفة.</p>
       </section>
@@ -39,21 +39,12 @@ export function DemoControlsDrawer({ open, onClose }: { open: boolean; onClose: 
           label="البث العام للطلبات"
           description="نفس مفتاح لوحة الإدارة"
         />
-        <Field label="سياسة إرسال العروض (افتراض تجريبي)">
-          <Select value={s.demo.offerPolicy} onChange={(e) => s.updateDemoSettings({ offerPolicy: e.target.value as 'sequential' | 'group' })}>
-            <option value="group">مجموعة من الأقرب في آن واحد — أول قبول يفوز</option>
-            <option value="sequential">تسلسلي — الأقرب أولاً ثم التالي</option>
-          </Select>
-        </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="حجم المجموعة">
-            <Input type="number" min={1} max={8} value={s.demo.groupSize} disabled={s.demo.offerPolicy === 'sequential'} onChange={(e) => s.updateDemoSettings({ groupSize: Math.max(1, Math.min(8, Number(e.target.value) || 1)) })} />
-          </Field>
           <Field label="مهلة العرض الخاص (ثانية)" hint={`العرض العام ثابت: ${MAX_DISPATCH_ROUNDS} جولات × ${DISPATCH_ROUND_SEC} ث`}>
             <Input type="number" min={15} max={600} value={s.demo.offerTimeoutSec} onChange={(e) => s.updateDemoSettings({ offerTimeoutSec: Math.max(15, Math.min(600, Number(e.target.value) || DISPATCH_ROUND_SEC)) })} />
           </Field>
         </div>
-        <OpenDecision id="O-005 / O-006">اختيار الكباتن في كل جولة ومهلة العرض الخاص قرارات مفتوحة؛ القيم هنا لأغراض العرض فقط.</OpenDecision>
+        <OpenDecision id="O-006">جولات العرض العام تتبع سياسة المالك (5 كم ثم 10 كم). مهلة العرض الخاص قرار مفتوح؛ القيمة هنا لأغراض العرض فقط.</OpenDecision>
       </section>
 
       <section className="space-y-3 rounded-2xl bg-white p-4 shadow-card">
@@ -154,11 +145,11 @@ export function DemoControlsDrawer({ open, onClose }: { open: boolean; onClose: 
         onConfirm={() => {
           s.resetDemo();
           setThresholdInput('2');
-          toast.success('تمت إعادة ضبط بيانات العرض');
+          toast.success('تم مسح كل البيانات');
         }}
-        title="إعادة ضبط بيانات العرض؟"
-        description="ستُحذف جميع التغييرات وتعود البيانات التجريبية الأصلية."
-        confirmLabel="إعادة الضبط"
+        title="مسح كل البيانات؟"
+        description="ستُحذف كل البيانات المحفوظة في هذا المتصفح (التجار، الكباتن، المناطق، الأسعار، الطلبات والمحافظ) ويبدأ النظام فارغاً."
+        confirmLabel="مسح"
         variant="danger"
       />
     </Drawer>

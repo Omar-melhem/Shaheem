@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, Link } from 'react-router-dom';
-import { useSignOut } from '@/features/auth/hooks/useSignOut';
+import { Outlet } from 'react-router-dom';
 import {
   Bell,
-  Headphones,
   LayoutDashboard,
-  LogOut,
   Map,
-  Menu,
   Radio,
+  RadioTower,
   ReceiptText,
   Send,
   Settings,
@@ -17,15 +14,18 @@ import {
   Tags,
   Users,
   Wallet,
-  X,
 } from 'lucide-react';
-import { useAppStore } from '@/application/store';
-import { useNow } from '@/application/hooks';
+import { useAppStore } from '@/app/state';
+import { isInQueue } from '@/domain/orderStatus';
+import { useNow } from '@/shared/hooks/application';
+import { BroadcastConfirmDialog } from './BroadcastConfirmDialog';
+import { DemoToolsButton } from '@/features/demo/DemoToolsButton';
 import { Logo } from '@/shared/components/Logo';
+import { AppShell, type ShellNavItem } from '@/shared/components/layout/AppShell';
 import { cn } from '@/shared/lib/cn';
 import { formatRelative } from '@/shared/lib/format';
 
-const NAV = [
+const NAV: Array<Extract<ShellNavItem, { to: string }>> = [
   { to: '/admin', label: 'لوحة التحكم', icon: LayoutDashboard, end: true },
   { to: '/admin/dispatch', label: 'مركز التوزيع', icon: Send },
   { to: '/admin/map', label: 'الخريطة الحية', icon: Map },
@@ -35,104 +35,69 @@ const NAV = [
   { to: '/admin/areas', label: 'مناطق التوصيل', icon: Shapes },
   { to: '/admin/pricing', label: 'أسعار التجار', icon: Tags },
   { to: '/admin/wallets', label: 'محافظ الكباتن', icon: Wallet },
-  { to: '/admin/support', label: 'بيانات الدعم', icon: Headphones },
   { to: '/admin/settings', label: 'الإعدادات', icon: Settings },
 ];
 
+/**
+ * Admin shell: the shared right-side sidebar / phone drawer, with the broadcast pill and
+ * notifications in the top bar. Sign-out lives in Settings (with its confirmation), not here.
+ */
 export function AdminLayout() {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const { pathname } = useLocation();
-  const signOut = useSignOut();
-  useEffect(() => setMobileOpen(false), [pathname]);
-
-  const queueCount = useAppStore((s) => s.orders.filter((o) => o.status === 'pending_dispatch' || o.status === 'dispatch_expired').length);
-
-  const nav = (
-    <nav className="space-y-1 p-3" aria-label="التنقل الرئيسي للإدارة">
-      {NAV.map(({ to, label, icon: Icon, end }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          className={({ isActive }) =>
-            cn(
-              'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-colors',
-              isActive ? 'bg-primary text-white shadow-sm' : 'text-ink-soft hover:bg-cream-dark',
-            )
-          }
-        >
-          <Icon className="h-[18px] w-[18px]" aria-hidden />
-          <span className="flex-1">{label}</span>
-          {to === '/admin/dispatch' && queueCount > 0 && (
-            <span className="rounded-full bg-amber-400 px-2 text-xs font-extrabold text-ink">{queueCount}</span>
-          )}
-        </NavLink>
-      ))}
-    </nav>
+  // Orders in the Admin queue (the shared QUEUE_STATUSES rule): waiting, needs Admin, and scheduled ones awaiting coordination.
+  const queueCount = useAppStore((s) => s.orders.filter((o) => isInQueue(o.status)).length);
+  const nav = NAV.map((item) =>
+    item.to === '/admin/dispatch' && queueCount > 0
+      ? { ...item, badge: <span className="rounded-full bg-amber-400 px-2 text-xs font-extrabold text-ink" aria-label={`${queueCount} بانتظار الإدارة`}>{queueCount}</span> }
+      : item,
   );
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-e border-cream-deep bg-white lg:flex">
-        <div className="flex items-center justify-center border-b border-cream-dark px-4 py-3">
-          <Logo className="h-14" />
-        </div>
-        <div className="flex-1 overflow-y-auto">{nav}</div>
-        <p className="border-t border-cream-dark p-3 text-[11px] text-ink-muted">مدير النظام (تجريبي)</p>
-      </aside>
-
-      {mobileOpen && (
-        <div className="fixed inset-0 z-[850] lg:hidden">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 start-0 w-72 overflow-y-auto bg-white shadow-pop">
-            <div className="flex items-center justify-between border-b border-cream-dark px-4 py-3">
-              <Logo className="h-12" />
-              <button onClick={() => setMobileOpen(false)} aria-label="إغلاق القائمة" className="rounded-lg p-1.5 hover:bg-cream">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            {nav}
-          </aside>
-        </div>
-      )}
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-[700] flex items-center gap-3 border-b border-cream-deep bg-cream/95 px-4 py-2.5 backdrop-blur lg:px-6">
-          <button className="rounded-lg p-2 hover:bg-cream-dark lg:hidden" onClick={() => setMobileOpen(true)} aria-label="فتح القائمة">
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="flex-1" />
-          <BroadcastPill />
-          <AlertsMenu />
-          <button
-            onClick={signOut}
-            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold text-ink-soft hover:bg-cream-dark"
-          >
-            <LogOut className="h-4 w-4" /> خروج
-          </button>
-        </header>
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 lg:px-6">
-          <Outlet />
-        </main>
-      </div>
-    </div>
+    <AppShell
+      brand={<div className="flex justify-center"><Logo className="h-14" /></div>}
+      mobileBrand={<Logo className="h-9" />}
+      nav={nav}
+      navLabel="التنقل الرئيسي للإدارة"
+      headerActions={<><DemoToolsButton /><BroadcastPill /><AlertsMenu /></>}
+      sidebarFooter="مدير النظام (تجريبي)"
+    >
+      <Outlet />
+    </AppShell>
   );
 }
 
+/**
+ * The single place to switch public broadcasting from the admin shell. It only opens the shared
+ * BroadcastConfirmDialog, which calls the store's `setPublicBroadcast` use case — the one setting
+ * (`settings.publicBroadcast`) that dispatch, orders and settings all read.
+ */
 function BroadcastPill() {
   const enabled = useAppStore((s) => s.settings.publicBroadcast);
+  const [pending, setPending] = useState<boolean | null>(null);
+  const action = enabled ? 'إيقاف البث العام للطلبات' : 'تفعيل البث العام للطلبات';
   return (
-    <Link
-      to="/admin"
-      className={cn(
-        'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold ring-1',
-        enabled ? 'bg-secondary-50 text-secondary ring-secondary-200' : 'bg-amber-50 text-amber-800 ring-amber-300',
-      )}
-      title="التحكم من لوحة التحكم"
-    >
-      <Radio className={cn('h-4 w-4', enabled && 'animate-pulse')} aria-hidden />
-      البث العام: {enabled ? 'مفعّل' : 'متوقف'}
-    </Link>
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        onClick={() => setPending(!enabled)}
+        disabled={pending !== null}
+        aria-label={`${action} — الحالة الآن: ${enabled ? 'مفعّل' : 'متوقف'}`}
+        className={cn(
+          'peer inline-flex h-9 items-center gap-2 rounded-full px-3 text-xs font-bold ring-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary-300 disabled:opacity-60',
+          enabled ? 'bg-secondary-50 text-secondary ring-secondary-200 hover:bg-secondary-100' : 'bg-amber-50 text-amber-900 ring-amber-300 hover:bg-amber-100',
+        )}
+      >
+        {enabled ? <RadioTower className="h-4 w-4" aria-hidden /> : <Radio className="h-4 w-4" aria-hidden />}
+        <span className="hidden sm:inline">البث العام:</span> {enabled ? 'مفعّل' : 'متوقف'}
+      </button>
+      <span
+        role="tooltip"
+        aria-hidden
+        className="pointer-events-none absolute end-0 top-full z-50 mt-2 hidden w-56 rounded-lg bg-ink px-3 py-2 text-xs font-medium text-white shadow-pop peer-hover:block peer-focus-visible:block"
+      >
+        البث العام {enabled ? 'مفعّل: الطلبات الجديدة تُعرض على الكباتن المؤهلين.' : 'متوقف: الطلبات الجديدة تبقى في طابور الإدارة.'} اضغط لـ{enabled ? 'الإيقاف' : 'التفعيل'}.
+      </span>
+      <BroadcastConfirmDialog next={pending} onClose={() => setPending(null)} />
+    </span>
   );
 }
 
@@ -164,11 +129,11 @@ function AlertsMenu() {
       >
         <Bell className="h-5 w-5" />
         {unread > 0 && (
-          <span className="absolute -end-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-white">{unread}</span>
+          <span className="absolute -end-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold text-white">{unread}</span>
         )}
       </button>
       {open && (
-        <div className="absolute end-0 top-12 z-50 w-80 overflow-hidden rounded-2xl border border-cream-deep bg-white shadow-pop">
+        <div className="fixed inset-x-4 top-16 sm:absolute sm:inset-x-auto sm:end-0 sm:top-12 z-50 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-cream-deep bg-white shadow-pop">
           <p className="border-b border-cream-dark px-4 py-3 text-sm font-bold">التنبيهات التشغيلية</p>
           <ul className="max-h-96 divide-y divide-cream-dark overflow-y-auto">
             {alerts.length === 0 && <li className="p-4 text-center text-sm text-ink-muted">لا توجد تنبيهات</li>}

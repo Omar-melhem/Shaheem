@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { enableCrossTabSync } from '@/application/store';
-import { useSimulationClock } from '@/application/hooks';
+import { enableCrossTabSync } from '@/app/state';
+import { useSimulationClock } from '@/shared/hooks/application';
 import { Toaster } from '@/shared/components/toast';
-import { DemoToolsButton } from '@/features/demo/DemoToolsButton';
+import { ScrollToTop } from '@/app/ScrollToTop';
+import { AppErrorBoundary } from '@/app/AppErrorBoundary';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { HomeRedirect, RequireSession } from '@/features/auth/RequireSession';
 import { AdminLayout } from '@/features/admin/AdminLayout';
@@ -17,9 +18,9 @@ import { ServiceAreasPage } from '@/features/admin/service-areas/ServiceAreasPag
 import { MerchantPricingPage } from '@/features/admin/merchant-pricing/MerchantPricingPage';
 import { MerchantPricingDetails } from '@/features/admin/merchant-pricing/MerchantPricingDetails';
 import { WalletsPage } from '@/features/admin/WalletsPage';
-import { SupportSettingsPage } from '@/features/admin/SupportSettingsPage';
 import { AdminSettingsPage } from '@/features/admin/AdminSettingsPage';
 import { MerchantPortal } from '@/features/merchant/MerchantPortal';
+import { MerchantLayout } from '@/features/merchant/MerchantLayout';
 import { MerchantSettingsPage } from '@/features/merchant/MerchantSettingsPage';
 import { MerchantAreasPage } from '@/features/merchant/areas/MerchantAreasPage';
 import { MerchantOrdersPage } from '@/features/merchant/orders/MerchantOrdersPage';
@@ -30,7 +31,9 @@ export function App() {
   useEffect(() => enableCrossTabSync(), []);
 
   return (
+    <AppErrorBoundary>
     <BrowserRouter>
+      <ScrollToTop />
       <Routes>
         <Route path="/" element={<HomeRedirect />} />
         <Route path="/login" element={<LoginPage />} />
@@ -53,41 +56,21 @@ export function App() {
           <Route path="pricing" element={<MerchantPricingPage />} />
           <Route path="pricing/:merchantId" element={<MerchantPricingDetails backTo={{ path: '/admin/pricing', label: 'أسعار التجار' }} />} />
           <Route path="wallets" element={<WalletsPage />} />
-          <Route path="support" element={<SupportSettingsPage />} />
           <Route path="settings" element={<AdminSettingsPage />} />
         </Route>
         <Route
           path="/merchant"
           element={
             <RequireSession role="merchant">
-              <MerchantPortal />
+              <MerchantLayout />
             </RequireSession>
           }
-        />
-        <Route
-          path="/merchant/settings"
-          element={
-            <RequireSession role="merchant">
-              <MerchantSettingsPage />
-            </RequireSession>
-          }
-        />
-        <Route
-          path="/merchant/orders"
-          element={
-            <RequireSession role="merchant">
-              <MerchantOrdersPage />
-            </RequireSession>
-          }
-        />
-        <Route
-          path="/merchant/areas"
-          element={
-            <RequireSession role="merchant">
-              <MerchantAreasPage />
-            </RequireSession>
-          }
-        />
+        >
+          <Route index element={<MerchantPortal />} />
+          <Route path="orders" element={<MerchantOrdersPage />} />
+          <Route path="areas" element={<MerchantAreasPage />} />
+          <Route path="settings" element={<MerchantSettingsPage />} />
+        </Route>
         <Route
           path="/captain"
           element={
@@ -98,8 +81,8 @@ export function App() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-      <DemoToolsButton />
       <Toaster />
     </BrowserRouter>
+    </AppErrorBoundary>
   );
 }

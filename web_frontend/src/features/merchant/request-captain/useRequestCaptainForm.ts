@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { merchantZoneOptions, resolveZoneFee } from '@/application/queries';
-import { useAppStore } from '@/application/store';
-import { AREA_REQUIRED, AREA_UNAVAILABLE, destinationPinError } from '@/domain/destination';
-import { PHONE_ERROR, isValidOptionalPhone } from '@/domain/phone';
+import { useAppStore } from '@/app/state';
+import { AREA_UNAVAILABLE, LOCATION_REQUIRED, PIN_ON_SHARED_BORDER, PIN_OUTSIDE_COVERAGE, destinationPinError, matchAreaForPin } from '@/domain/destination';
+import { CUSTOMER_PHONE_ERROR, isValidOptionalPhone } from '@/domain/phone';
+import { parseOrderTotal } from '@/domain/orderTotal';
 import { ammanDayKey, ammanWallTimeToEpoch } from '@/domain/time';
 import type { ID, Merchant, RequestType } from '@/domain/types';
 import { toast } from '@/shared/components/toast';
@@ -14,12 +15,14 @@ interface FormState {
   scheduleDate: string;
   scheduleTime: string;
   customerPhone: string;
+  /** «مجموع الطلب» as typed; blank = not provided. */
+  orderTotal: string;
   areaId: ID | null;
   location: CustomerLocation | null;
 }
 type Errors = Partial<Record<keyof FormState | 'schedule', string>>;
 
-const EMPTY_FORM: FormState = { requestType: 'immediate', scheduleDate: '', scheduleTime: '', customerPhone: '', areaId: null, location: null };
+const EMPTY_FORM: FormState = { requestType: 'immediate', scheduleDate: '', scheduleTime: '', customerPhone: '', orderTotal: '', areaId: null, location: null };
 /** Stands in for the network round-trip so the progress state is real to the user (demo, no backend). */
 const SUBMIT_PAUSE_MS = 400;
 
@@ -34,7 +37,8 @@ function scheduledPickup(form: FormState, now: number): { at: number } | { error
 
 /**
  * Request Captain flow: form state, validation, the review step and the single create-order call.
- * No goods value is collected (CR v1.4 §4); a scheduled request goes to Admin only (§6).
+ * «مجموع الطلب» is optional and never affects the fee (owner, 2026-11-25); a scheduled request goes to
+ * Admin only (CR v1.4 §6).
  */
 export function useRequestCaptainForm(merchant: Merchant) {
   const areas = useAppStore((s) => s.areas);
@@ -82,16 +86,48 @@ export function useRequestCaptainForm(merchant: Merchant) {
     setPinNotice(dropPin ? `أُزيل الدبوس السابق لأنه لا يطابق منطقة «${area.name}». يمكنك تحديد موقع جديد، وهذا اختياري.` : null);
   };
 
+  /**
+   * Sets the optional exact pin. Dropped before an area is chosen, the pin satisfies the location
+   * requirement only when it falls inside exactly one of the Merchant's areas — that area (and its
+   * fixed fee) is then selected and the Merchant is told. Otherwise the pin is not kept.
+   */
   const setPin = (location: CustomerLocation | null) => {
+    if (location && !form.areaId) {
+      const match = matchAreaForPin(areaOptions.map((o) => o.area), location.position);
+      if (match.kind !== 'one') {
+        setErrors((e) => ({ ...e, areaId: match.kind === 'ambiguous' ? PIN_ON_SHARED_BORDER : PIN_OUTSIDE_COVERAGE }));
+        setPinNotice(null);
+        return;
+      }
+      const detected = match.area;
+      const label = areaOptions.find((o) => o.area.id === detected.id)?.label ?? detected.name;
+      setForm((f) => ({ ...f, areaId: detected.id, location }));
+      setErrors((e) => ({ ...e, areaId: undefined }));
+      setPinNotice(`حُدّدت منطقة التوصيل تلقائياً من الموقع: «${label}».`);
+      return;
+    }
     setForm((f) => ({ ...f, location }));
     setPinNotice(null);
+  };
+
+  /** Inline check when the phone field loses focus: blank is fine (optional), anything else must be valid. */
+  const validatePhone = () => {
+    setErrors((e) => ({ ...e, customerPhone: isValidOptionalPhone(form.customerPhone) ? undefined : CUSTOMER_PHONE_ERROR }));
+  };
+
+  /** Inline check when «مجموع الطلب» loses focus: blank is fine (optional). */
+  const validateOrderTotal = () => {
+    const total = parseOrderTotal(form.orderTotal);
+    setErrors((e) => ({ ...e, orderTotal: total.ok ? undefined : total.error }));
   };
 
   /** Validates everything and opens the review; returns false when a field needs fixing. */
   const openReview = (): boolean => {
     const next: Errors = {};
-    if (!isValidOptionalPhone(form.customerPhone)) next.customerPhone = PHONE_ERROR;
-    if (!form.areaId) next.areaId = AREA_REQUIRED;
+    if (!isValidOptionalPhone(form.customerPhone)) next.customerPhone = CUSTOMER_PHONE_ERROR;
+    const total = parseOrderTotal(form.orderTotal);
+    if (!total.ok) next.orderTotal = total.error;
+    if (!form.areaId) next.areaId = LOCATION_REQUIRED;
     let scheduledAt: number | undefined;
     if (form.requestType === 'scheduled') {
       const check = scheduledPickup(form, Date.now());
@@ -101,7 +137,7 @@ export function useRequestCaptainForm(merchant: Merchant) {
     setErrors(next);
     if (Object.keys(next).length > 0 || pinError || resolution?.kind !== 'ok') return false;
     setSubmitError(null);
-    setReview({ fee: resolution.price, requestType: form.requestType, scheduledPickupAt: scheduledAt });
+    setReview({ fee: resolution.price, requestType: form.requestType, scheduledPickupAt: scheduledAt, orderTotal: total.ok ? total.fils : undefined });
     return true;
   };
 
@@ -117,13 +153,14 @@ export function useRequestCaptainForm(merchant: Merchant) {
     const { areaId, location } = form;
     submitTimer.current = window.setTimeout(() => {
       const result = createOrder(merchant.id, {
-        customerPhone: form.customerPhone,
+        customerPhone: form.customerPhone.trim() || undefined,
         areaId,
         location: location?.position,
         placeName: location?.placeName,
         requestType: review.requestType,
         scheduledPickupAt: review.scheduledPickupAt,
         expectedFee: review.fee,
+        orderTotal: review.orderTotal,
       });
       submitLock.current = false;
       setSubmitting(false);
@@ -149,7 +186,7 @@ export function useRequestCaptainForm(merchant: Merchant) {
   };
 
   return {
-    form, errors, set, setSchedule, minScheduleDate, areaOptions, selectedArea, resolution, areaError, pinError, pinNotice, selectArea, setPin,
+    form, errors, set, setSchedule, minScheduleDate, areaOptions, selectedArea, resolution, areaError, pinError, pinNotice, selectArea, setPin, validatePhone, validateOrderTotal,
     resetCount, review, submitting, submitError, openReview, closeReview, confirm,
   };
 }

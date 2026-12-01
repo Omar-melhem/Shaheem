@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { CheckCircle2, Hourglass, PackageSearch, Store, Truck, UserCheck, Users } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Hourglass, PackageSearch, Store, TriangleAlert, Truck, Users } from 'lucide-react';
+import { ORDER_GROUP_LABEL } from '@/domain/orderStatus';
 import type { OperationalKpis, PlatformKpis } from '@/application/dashboard';
 import { StatCard } from '@/shared/components/ui';
 
@@ -13,32 +14,30 @@ export function DashboardSection({ id, title, children }: { id: string; title: s
   );
 }
 
-/** «مؤشرات التشغيل»: four live order counts (definitions in application/dashboard.ts). */
+/**
+ * «مؤشرات التشغيل»: six live order counts (definitions in application/dashboard.ts). Group labels
+ * come from ORDER_GROUP_LABEL so they read the same here and in the distribution center.
+ */
 export function OperationalKpiSection({ kpis }: { kpis: OperationalKpis }) {
   return (
     <DashboardSection id="ops-kpis" title="مؤشرات التشغيل">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="بانتظار التوزيع" value={kpis.queue} icon={<Hourglass className="h-5 w-5" />} tone={kpis.queue ? 'warning' : 'neutral'} hint="تحتاج إسناداً من الإدارة" />
-        <StatCard label="معروضة على الكباتن" value={kpis.offered} icon={<PackageSearch className="h-5 w-5" />} tone="warning" hint="بث عام أو عرض خاص قائم" />
-        <StatCard label="توصيلات نشطة" value={kpis.activeDeliveries} icon={<Truck className="h-5 w-5" />} tone="primary" hint="من القبول حتى التسليم" />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
+        <StatCard label={ORDER_GROUP_LABEL.pending_dispatch} value={kpis.pendingDispatch} icon={<Hourglass className="h-5 w-5" />} tone={kpis.pendingDispatch ? 'warning' : 'neutral'} hint="لم تُعرض بعد على الكباتن" />
+        <StatCard label={ORDER_GROUP_LABEL.needs_admin} value={kpis.needsAdmin} icon={<TriangleAlert className="h-5 w-5" />} tone={kpis.needsAdmin ? 'danger' : 'neutral'} hint="انتهت الجولات دون قبول" />
+        <StatCard label={ORDER_GROUP_LABEL.offered} value={kpis.offered} icon={<PackageSearch className="h-5 w-5" />} tone="warning" hint="بث عام أو عرض خاص قائم" />
+        <StatCard label={ORDER_GROUP_LABEL.active} value={kpis.activeDeliveries} icon={<Truck className="h-5 w-5" />} tone="primary" hint="من القبول حتى التسليم" />
         <StatCard label="تم التسليم اليوم" value={kpis.deliveredToday} icon={<CheckCircle2 className="h-5 w-5" />} tone="secondary" hint="حسب يوم عمّان" />
+        <StatCard label="الطلبات المؤجلة اليوم" value={kpis.scheduledToday} icon={<CalendarClock className="h-5 w-5" />} tone="secondary" hint="موعد استلامها اليوم" />
       </div>
     </DashboardSection>
   );
 }
 
-/** «حسابات المنصة»: quieter account counts, three even columns. */
+/** «حسابات المنصة»: quieter account counts, two even columns. */
 export function PlatformKpiSection({ kpis }: { kpis: PlatformKpis }) {
   return (
     <DashboardSection id="platform-kpis" title="حسابات المنصة">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard
-          label="الكباتن المتاحون الآن"
-          value={<>{kpis.availableNow} <span className="text-sm font-bold text-ink-muted">/ {kpis.activeCaptainAccounts}</span></>}
-          icon={<UserCheck className="h-5 w-5" />}
-          tone="secondary"
-          hint="متاح من الحسابات المفعّلة"
-        />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
         <StatCard label="إجمالي التجار" value={kpis.merchants} icon={<Store className="h-5 w-5" />} hint="كل حسابات التجار" />
         <StatCard label="إجمالي الكباتن" value={kpis.captains} icon={<Users className="h-5 w-5" />} hint="كل حسابات الكباتن" />
       </div>

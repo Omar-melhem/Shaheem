@@ -6,50 +6,24 @@ import type {
   LatLng,
   Merchant,
   MerchantAreaPrice,
-  OpsAlert,
   OrderStatus,
-  PlatformSettings,
   ServiceArea,
   StatusHistoryEntry,
-  SupportContact,
   WalletTransaction,
-  DispatchOffer,
-  DeliveryRoute,
-  PricingCopyAudit,
-  MerchantCoverage,
 } from '@/domain/types';
 import { MAX_DISPATCH_ROUNDS, ROUNDS_EXHAUSTED_REASON } from '@/domain/dispatch';
 import { haversineMeters, polygonCentroid } from '@/domain/geo';
 import { jodToFils } from '@/domain/money';
+import { DEFAULT_COMMISSION_BP } from '@/domain/commission';
 
 // Fictional demo fixtures for Amman (SRS §19.6). Names, phones and prices are
 // illustrative only — not real business data or approved prices.
 
-export interface AppData {
-  merchants: Merchant[];
-  captains: Captain[];
-  areas: ServiceArea[];
-  routes: DeliveryRoute[];
-  prices: MerchantAreaPrice[];
-  coverage: MerchantCoverage[];
-  pricingAudit: PricingCopyAudit[];
-  orders: DeliveryOrder[];
-  offers: DispatchOffer[];
-  walletTx: WalletTransaction[];
-  supportContacts: SupportContact[];
-  alerts: OpsAlert[];
-  settings: PlatformSettings;
-  demo: DemoSettings;
-  seq: number;
-}
-
-export const ADMIN_ACTOR: ActorRef = { role: 'admin', id: 'admin-demo', name: 'مدير النظام (تجريبي)' };
-export const SYSTEM_ACTOR: ActorRef = { role: 'system', name: 'النظام' };
+import { ADMIN_ACTOR, SYSTEM_ACTOR, type AppData } from '@/application/data';
+export { ADMIN_ACTOR, SYSTEM_ACTOR, type AppData } from '@/application/data';
 
 export const DEFAULT_DEMO_SETTINGS: DemoSettings = {
   walletThreshold: jodToFils(2),
-  offerPolicy: 'group',
-  groupSize: 3,
   offerTimeoutSec: 60,
   staleAfterSec: 20,
   simSpeedMps: 60,
@@ -98,7 +72,7 @@ export function createSeedData(now: number = Date.now()): AppData {
     { id: 'c-ahmad', fullName: 'أحمد العمري', phone: '0790000101', status: 'active', availability: 'available', rating: 5, at: { lat: 32.018, lng: 35.865 } },
     { id: 'c-mohammad', fullName: 'محمد الخطيب', phone: '0790000102', status: 'active', availability: 'available', rating: 4, at: { lat: 31.993, lng: 35.835 } },
     { id: 'c-yazan', fullName: 'يزن الحسن', phone: '0790000103', status: 'active', availability: 'available', at: { lat: 32.0, lng: 35.858 } },
-    { id: 'c-omar', fullName: 'عمر الزعبي', phone: '0790000104', status: 'active', availability: 'available', rating: 4, at: { lat: 31.958, lng: 35.858 } },
+    { id: 'c-omar', fullName: 'عمر الزعبي', phone: '0790000104', status: 'active', availability: 'available', at: { lat: 31.958, lng: 35.858 } }, // no deliveries yet, so no rating
     { id: 'c-khaled', fullName: 'خالد النسور', phone: '0790000105', status: 'active', availability: 'offline', at: { lat: 31.972, lng: 35.9 } },
     { id: 'c-samer', fullName: 'سامر الربضي', phone: '0790000106', status: 'active', availability: 'available', rating: 5, at: { lat: 31.975, lng: 35.866 } },
     { id: 'c-firas', fullName: 'فراس المومني', phone: '0790000107', status: 'active', availability: 'available', at: { lat: 31.945, lng: 35.884 } },
@@ -166,7 +140,7 @@ export function createSeedData(now: number = Date.now()): AppData {
     thaqafa: { label: 'شارع الثقافة، مجمع النور التجاري', address: 'الشميساني، عمّان' },
   };
 
-  const defs: OrderDef[] = [
+  const unordered: OrderDef[] = [
     { merchant: 'm-sanabel', area: 'a-jubaiha', dest: D.khaled, mealJod: 12.5, captain: 'c-ahmad', status: 'delivered', ageMin: 6 * DAY / MIN },
     { merchant: 'm-hail', area: 'a-khalda', dest: D.city, captain: 'c-mohammad', status: 'delivered', ageMin: 5 * DAY / MIN },
     { merchant: 'm-taboon', area: 'a-tla', dest: D.waha, customerPhone: '0790000301', captain: 'c-samer', status: 'delivered', ageMin: 5 * DAY / MIN + 120 },
@@ -183,6 +157,9 @@ export function createSeedData(now: number = Date.now()): AppData {
     { merchant: 'm-yasmine', area: 'a-sweifieh', dest: D.wakalat, customerPhone: '0790000303', mealJod: 9, status: 'pending_dispatch', ageMin: 6 },
     { merchant: 'm-sanabel', area: 'a-uthaina', dest: D.uthaina, customerPhone: '0790000304', captain: 'c-samer', status: 'on_the_way', ageMin: 18 },
   ];
+
+  // References and ids follow creation time: the oldest order is SH-10001, the newest the highest.
+  const defs = [...unordered].sort((a, b) => b.ageMin - a.ageMin);
 
   let seq = 10000;
   const orders: DeliveryOrder[] = defs.map((d, i) => {
@@ -235,6 +212,9 @@ export function createSeedData(now: number = Date.now()): AppData {
   const samer = captains.find((c) => c.id === 'c-samer')!;
   samer.lastLocation = { position: { lat: 31.9885, lng: 35.8625 }, recordedAt: now, source: 'trip_simulated', activeOrderId: active.id };
 
+  const expired = orders.find((o) => o.status === 'dispatch_expired')!;
+  const newest = orders[orders.length - 1];
+
   return {
     merchants,
     captains,
@@ -250,11 +230,39 @@ export function createSeedData(now: number = Date.now()): AppData {
     // Official contact details are pending from the Product Owner (SRS §4.11) — start empty.
     supportContacts: [],
     alerts: [
-      { id: 'al-1', kind: 'no_candidate', message: `الطلب ${orders[11].reference}: ${ROUNDS_EXHAUSTED_REASON} — بحاجة إلى إجراء من الإدارة`, at: orders[11].updatedAt, orderId: orders[11].id, read: false },
-      { id: 'al-2', kind: 'new_order', message: `طلب جديد ${orders[13].reference} من ${merchants[3].businessName}`, at: orders[13].createdAt, orderId: orders[13].id, read: false },
+      { id: 'al-1', kind: 'no_candidate', message: `الطلب ${expired.reference}: ${ROUNDS_EXHAUSTED_REASON} — بحاجة إلى إجراء من الإدارة`, at: expired.updatedAt, orderId: expired.id, read: false },
+      { id: 'al-2', kind: 'new_order', message: `طلب جديد ${newest.reference} من ${merchants.find((m) => m.id === newest.merchantId)!.businessName}`, at: newest.createdAt, orderId: newest.id, read: false },
     ],
-    settings: { publicBroadcast: true },
+    adminAudit: [],
+    settings: { publicBroadcast: true, commissionBp: DEFAULT_COMMISSION_BP },
     demo: { ...DEFAULT_DEMO_SETTINGS },
     seq,
+  };
+}
+
+/**
+ * The live site's starting state (owner, 2026-11-25: «امسح كل الداتا الوهمية»): no merchants,
+ * captains, areas, prices, orders or wallet entries — Admin creates everything. Only the default
+ * settings remain. Order references still start at SH-10001. `createSeedData` above is kept as the
+ * fixture for the test suite only.
+ */
+export function createEmptyData(): AppData {
+  return {
+    merchants: [],
+    captains: [],
+    areas: [],
+    routes: [],
+    prices: [],
+    coverage: [],
+    pricingAudit: [],
+    orders: [],
+    offers: [],
+    walletTx: [],
+    supportContacts: [],
+    alerts: [],
+    adminAudit: [],
+    settings: { publicBroadcast: true, commissionBp: DEFAULT_COMMISSION_BP },
+    demo: { ...DEFAULT_DEMO_SETTINGS },
+    seq: 10_000,
   };
 }

@@ -1,19 +1,19 @@
 import type { OrderStatus } from '@/domain/types';
-import { ORDER_STATUS_LABEL, ORDER_STATUS_TONE, SCHEDULED_STATUS_LABEL } from '@/domain/orderStatus';
+import { orderStatusLabel, orderStatusTone, type StatusAudience } from '@/domain/orderStatus';
 import { FRESHNESS_LABEL, type LocationFreshness } from '@/domain/location';
-import { OP_STATUS_LABEL, type CaptainView } from '@/application/hooks';
+import { OP_STATUS_LABEL, type CaptainView } from '@/shared/hooks/application';
 import { Badge } from './ui';
 
 /** `scheduled` swaps in the scheduled-order wording while it waits for Admin coordination. */
-export function OrderStatusBadge({ status, scheduled }: { status: OrderStatus; scheduled?: boolean }) {
+export function OrderStatusBadge({ status, scheduled, audience = 'admin' }: { status: OrderStatus; scheduled?: boolean; audience?: StatusAudience }) {
   return (
-    <Badge tone={ORDER_STATUS_TONE[status]} dot>
-      {(scheduled && SCHEDULED_STATUS_LABEL[status]) || ORDER_STATUS_LABEL[status]}
+    <Badge tone={orderStatusTone(status, audience)} dot>
+      {orderStatusLabel(status, { scheduled, audience })}
     </Badge>
   );
 }
 
-const FRESHNESS_TONE = { live: 'success', stale: 'warning', last_known: 'neutral', demo: 'sand', none: 'neutral' } as const;
+const FRESHNESS_TONE = { live: 'success', reported: 'success', stale: 'warning', last_known: 'neutral', demo: 'sand', none: 'neutral' } as const;
 
 export function FreshnessBadge({ freshness }: { freshness: LocationFreshness }) {
   return <Badge tone={FRESHNESS_TONE[freshness]}>{FRESHNESS_LABEL[freshness]}</Badge>;

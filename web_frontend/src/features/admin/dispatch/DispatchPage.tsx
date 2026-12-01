@@ -1,13 +1,14 @@
-import { useState } from 'react';
-import { Hourglass, Inbox, Radio, Timer, TriangleAlert, UserRound } from 'lucide-react';
-import { useAppStore } from '@/application/store';
-import { useNow } from '@/application/hooks';
+import { useMemo, useState } from 'react';
+import { Inbox, Timer, TriangleAlert } from 'lucide-react';
+import { useAppStore } from '@/app/state';
+import { useEligibleCaptainCount, useNow } from '@/shared/hooks/application';
+import { dispatchQueues } from '@/application/dispatchQueues';
 import type { DeliveryOrder } from '@/domain/types';
-import { DISPATCH_ROUND_SEC, MAX_DISPATCH_ROUNDS } from '@/domain/dispatch';
-import { isInQueue, isOffering } from '@/domain/orderStatus';
-import { isAutoDispatchEligible } from '@/domain/dispatch';
+import { DISPATCH_ROUNDS, DISPATCH_ROUND_SEC, MAX_DISPATCH_ROUNDS, describeRound, describeQueueReason } from '@/domain/dispatch';
+import { ORDER_GROUP_LABEL } from '@/domain/orderStatus';
 import { formatMoney } from '@/domain/money';
-import { Badge, Card, CardHeader, EmptyState, OpenDecision, PageHeader, SimTag } from '@/shared/components/ui';
+import { destinationText } from '@/domain/destination';
+import { Badge, Card, CardHeader, EmptyState, OpenDecision, PageHeader } from '@/shared/components/ui';
 import { OrderStatusBadge } from '@/shared/components/StatusBadge';
 import { formatRelative } from '@/shared/lib/format';
 import { OrderActions } from '../OrderActions';
@@ -16,27 +17,22 @@ import { DispatchSummary } from './DispatchSummary';
 import { OfferRound } from './OfferRound';
 import { ScheduledQueueCard } from './ScheduledQueueCard';
 
+/**
+ * Distribution Center: «needs Admin» full width on top, then the scheduled and waiting queues
+ * stacked on the right and live offers on the left; one column on small screens, queues first. Queue
+ * membership comes from application/dispatchQueues.ts. Broadcasting is switched in the header.
+ */
 export function DispatchPage() {
   const now = useNow(1000);
   const orders = useAppStore((s) => s.orders);
   const merchants = useAppStore((s) => s.merchants);
-  const settings = useAppStore((s) => s.settings);
-  const demo = useAppStore((s) => s.demo);
+  const eligibleNow = useEligibleCaptainCount();
   const [detailId, setDetailId] = useState<string | null>(null);
-
-  const byAge = (a: DeliveryOrder, b: DeliveryOrder) => a.createdAt - b.createdAt;
-  const immediate = orders.filter(isAutoDispatchEligible);
-  const waiting = immediate.filter((o) => o.status === 'pending_dispatch').sort(byAge);
-  const intervention = immediate.filter((o) => o.status === 'dispatch_expired').sort(byAge);
-  const offering = orders.filter((o) => isOffering(o.status) && !(o.requestType === 'scheduled' && o.status === 'offered_privately'));
-  // Scheduled orders stay here until a Captain accepts, ordered by requested pickup time.
-  const scheduled = orders
-    .filter((o) => o.requestType === 'scheduled' && (isInQueue(o.status) || o.status === 'offered_privately'))
-    .sort((a, b) => (a.scheduledPickupAt ?? 0) - (b.scheduledPickupAt ?? 0));
+  const { scheduled, intervention, waiting, offering } = useMemo(() => dispatchQueues(orders), [orders]);
   const merchantName = (id: string) => merchants.find((m) => m.id === id)?.businessName ?? '—';
 
   const summary = (o: DeliveryOrder) => (
-    <div className="min-w-[240px] flex-1">
+    <div className="min-w-0 basis-full flex-1 xl:basis-60">
       <div className="flex flex-wrap items-center gap-2">
         <button className="font-mono font-bold text-primary hover:underline" dir="ltr" onClick={() => setDetailId(o.id)}>
           {o.reference}
@@ -45,12 +41,12 @@ export function DispatchPage() {
         {o.dispatchMode === 'private' && <Badge tone="info">خاص</Badge>}
       </div>
       <p className="mt-1 text-sm text-ink-soft">
-        <b>{merchantName(o.merchantId)}</b> ← {o.destination.label} ({o.areaName})
+        <b>{merchantName(o.merchantId)}</b> ← {destinationText(o)}
       </p>
       <p className="text-xs text-ink-muted">
-        {formatMoney(o.deliveryPrice)} · أُنشئ {formatRelative(o.createdAt, now)}
+        {formatMoney(o.deliveryPrice)} · ينتظر منذ {formatRelative(o.createdAt, now)}
       </p>
-      {o.queueReason && <p className="mt-1 text-xs font-bold text-red-800">السبب: {o.queueReason}</p>}
+      {o.queueReason && <p className="mt-1 text-xs font-bold text-red-800">السبب: {describeQueueReason(o.queueReason, eligibleNow)}</p>}
     </div>
   );
 
@@ -71,53 +67,35 @@ export function DispatchPage() {
 
       <DispatchSummary />
 
-      <div className="mb-6 grid gap-4 lg:grid-cols-3">
-        <Card className="flex items-center gap-3 p-4">
-          <Radio className={settings.publicBroadcast ? 'h-6 w-6 text-secondary' : 'h-6 w-6 text-amber-700'} />
-          <div>
-            <p className="text-xs text-ink-muted">البث العام</p>
-            <p className="font-bold">{settings.publicBroadcast ? 'مفعّل' : 'متوقف — لا تُرسل عروض عامة جديدة؛ استخدم الإسناد الخاص أو فعّل البث'}</p>
-          </div>
-        </Card>
-        <Card className="space-y-2 p-4 lg:col-span-2">
-          <p className="text-sm font-bold">
-            كل جولة {DISPATCH_ROUND_SEC} ثانية، بحد أقصى {MAX_DISPATCH_ROUNDS} جولات تلقائية. عند القبول تتوقف الجولات فوراً؛ وبعد الجولة الثالثة دون قبول يعود الطلب إلى طابور الإدارة.
-          </p>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <SimTag>اختيار الكباتن في كل جولة — افتراض تجريبي</SimTag>
-            <span className="text-ink-soft">
-              {demo.offerPolicy === 'group' ? `أقرب ${demo.groupSize} كباتن مؤهلين لم يُعرض عليهم بعد — أول قبول يفوز` : 'الكابتن الأقرب التالي في كل جولة'} · ترتيب بالمسافة المستقيمة إلى التاجر
-            </span>
-          </div>
-          <OpenDecision id="O-004 / O-005">من يستلم العرض في كل جولة (كابتن واحد أم مجموعة) وطريقة حساب القرب قرارات مفتوحة.</OpenDecision>
-          <p className="text-xs text-ink-muted">في هذا النموذج تُدار الجولات بساعة محاكاة داخل المتصفح. في التشغيل الفعلي يجب أن يملكها الخادم (مهمة مجدولة محفوظة، وقبول/انتهاء ذرّي).</p>
-        </Card>
-      </div>
+      <Card className="mb-6 space-y-2 px-4 py-3 text-sm">
+        <p className="font-bold">
+          {MAX_DISPATCH_ROUNDS} جولات تلقائية، {DISPATCH_ROUND_SEC} ثانية لكل جولة، من موقع التاجر — أول قبول يفوز، وبعدها يعود الطلب إلى الإدارة:
+        </p>
+        <ol className="flex flex-wrap gap-2 text-ink-soft">
+          {DISPATCH_ROUNDS.map((policy, i) => (
+            <li key={i} className="rounded-lg bg-cream px-2.5 py-1 text-xs"><b className="text-ink">الجولة {i + 1}:</b> {describeRound(policy)}</li>
+          ))}
+        </ol>
+        <OpenDecision id="بانتظار التأكيد">«3 إلى 5 كيلو» مفهومة كأقرب 3 كباتن ضمن 5 كم، وعدد الجولة الثانية (3) ومدة الجولتين الثانية والثالثة مقترحة. الجولات هنا بساعة محاكاة داخل المتصفح؛ في الإنتاج يديرها الخادم.</OpenDecision>
+      </Card>
 
-      <div className="mb-6">
-        <ScheduledQueueCard orders={scheduled} now={now} onOpen={setDetailId} />
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-        <div className="space-y-6">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:[grid-template-areas:'queues_offers']">
+        <div className="min-w-0 space-y-6 lg:[grid-area:queues]">
+          <ScheduledQueueCard orders={scheduled} now={now} onOpen={setDetailId} />
           <Card>
-            <CardHeader title={`بحاجة لتدخل الإدارة (${intervention.length})`} description="انتهت جولات التوزيع دون قبول — لا تبدأ جولة جديدة إلا بإجراء من الإدارة" icon={<TriangleAlert className="h-5 w-5" />} />
-            {intervention.length === 0 ? <EmptyState title="لا توجد طلبات تحتاج تدخلاً" /> : queueList(intervention)}
+            <CardHeader title={`${ORDER_GROUP_LABEL.needs_admin} (${intervention.length})`} description="انتهت جولات التوزيع دون قبول — لا تبدأ جولة جديدة إلا بإجراء من الإدارة" icon={<TriangleAlert className="h-5 w-5" />} />
+            {intervention.length === 0 ? <EmptyState compact title="لا توجد طلبات بحاجة لتدخل الإدارة حالياً" /> : queueList(intervention)}
           </Card>
           <Card>
-            <CardHeader title={`بانتظار التوزيع (${waiting.length})`} description="طلبات لم تُعرض بعد على الكباتن" icon={<Inbox className="h-5 w-5" />} />
-            {waiting.length === 0 ? (
-              <EmptyState icon={<Hourglass className="h-6 w-6" />} title="لا توجد طلبات بالانتظار" description="تظهر هنا الطلبات الجديدة عندما يكون البث العام متوقفاً، أو عند عودة عرض خاص." />
-            ) : (
-              queueList(waiting)
-            )}
+            <CardHeader title={`${ORDER_GROUP_LABEL.pending_dispatch} (${waiting.length})`} description="طلبات لم تُعرض بعد على الكباتن" icon={<Inbox className="h-5 w-5" />} />
+            {waiting.length === 0 ? <EmptyState compact title="لا توجد طلبات بانتظار التوزيع حالياً" /> : queueList(waiting)}
           </Card>
         </div>
 
-        <Card>
-          <CardHeader title={`عروض قائمة (${offering.length})`} description="الجولة الحالية والكباتن الذين عُرض عليهم الطلب" icon={<Timer className="h-5 w-5" />} />
+        <Card className="min-w-0 lg:[grid-area:offers]">
+          <CardHeader title={`العروض القائمة (${offering.length})`} description="الجولة الحالية والكباتن الذين عُرض عليهم الطلب" icon={<Timer className="h-5 w-5" />} />
           {offering.length === 0 ? (
-            <EmptyState icon={<UserRound className="h-6 w-6" />} title="لا توجد عروض قائمة" />
+            <EmptyState compact title="لا توجد عروض قائمة حالياً" />
           ) : (
             <ul className="divide-y divide-cream-dark">
               {offering.map((o) => (

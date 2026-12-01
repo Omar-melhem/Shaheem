@@ -1,12 +1,13 @@
 import { Marker, Polyline, Popup } from 'react-leaflet';
-import { NO_EXACT_LOCATION, isAreaOnly } from '@/domain/destination';
-import { useAppStore } from '@/application/store';
-import { useNow } from '@/application/hooks';
+import { NO_EXACT_LOCATION, destinationParts, isAreaOnly } from '@/domain/destination';
+import { useAppStore } from '@/app/state';
+import { useEligibleCaptainCount, useNow } from '@/shared/hooks/application';
 import { formatMoney } from '@/domain/money';
+import { formatPercentBp } from '@/domain/commission';
 import { formatAmmanDateTime } from '@/domain/time';
 import { formatDistance } from '@/domain/geo';
 import { isActiveDelivery } from '@/domain/orderStatus';
-import { MAX_DISPATCH_ROUNDS } from '@/domain/dispatch';
+import { MAX_DISPATCH_ROUNDS, describeQueueReason } from '@/domain/dispatch';
 import { locationFreshness } from '@/domain/location';
 import { Badge, Card, DetailRow, Drawer } from '@/shared/components/ui';
 import { FreshnessBadge, OrderStatusBadge } from '@/shared/components/StatusBadge';
@@ -20,6 +21,7 @@ const OFFER_LABEL = { pending: 'بانتظار الرد', accepted: 'قَبِل'
 
 export function OrderDetailDrawer({ orderId, onClose }: { orderId: string | null; onClose: () => void }) {
   const now = useNow(2000);
+  const eligibleNow = useEligibleCaptainCount();
   const order = useAppStore((s) => s.orders.find((o) => o.id === orderId));
   const merchant = useAppStore((s) => s.merchants.find((m) => m.id === order?.merchantId));
   const captain = useAppStore((s) => s.captains.find((c) => c.id === order?.captainId));
@@ -55,16 +57,16 @@ export function OrderDetailDrawer({ orderId, onClose }: { orderId: string | null
 
       <BaseMap className="h-56" label="خريطة الطلب">
         <FitBounds points={points} fitKey={order.id} />
-        <Marker position={[order.pickup.position.lat, order.pickup.position.lng]} icon={merchantIcon()}>
+        <Marker position={[order.pickup.position.lat, order.pickup.position.lng]} icon={merchantIcon()} title="موقع الاستلام">
           <Popup>استلام: {merchant?.businessName}</Popup>
         </Marker>
         {dest && (
-          <Marker position={[dest.lat, dest.lng]} icon={destinationIcon()}>
+          <Marker position={[dest.lat, dest.lng]} icon={destinationIcon()} title="موقع العميل">
             <Popup>{order.areaName} — {order.destination.approximate ? 'موقع تقريبي (مركز المنطقة)' : order.destination.label}</Popup>
           </Marker>
         )}
         {active && captain?.lastLocation && (
-          <Marker position={[captain.lastLocation.position.lat, captain.lastLocation.position.lng]} icon={captainIcon('busy', freshness)}>
+          <Marker position={[captain.lastLocation.position.lat, captain.lastLocation.position.lng]} icon={captainIcon('busy', freshness)} title={captain.fullName}>
             <Popup>{captain.fullName}</Popup>
           </Marker>
         )}
@@ -74,7 +76,7 @@ export function OrderDetailDrawer({ orderId, onClose }: { orderId: string | null
       <Card className="px-4 py-2">
         <dl className="divide-y divide-cream-dark">
           {order.queueReason && (order.status === 'dispatch_expired' || order.status === 'pending_dispatch') && (
-            <DetailRow label="سبب العودة للطابور"><span className="font-bold text-red-800">{order.queueReason}</span></DetailRow>
+            <DetailRow label="سبب العودة للطابور"><span className="font-bold text-red-800">{describeQueueReason(order.queueReason, eligibleNow)}</span></DetailRow>
           )}
           {order.requestType === 'scheduled' && order.scheduledPickupAt !== undefined && (
             <DetailRow label="طلب مؤجل — الاستلام">{formatAmmanDateTime(order.scheduledPickupAt)}</DetailRow>
@@ -83,7 +85,7 @@ export function OrderDetailDrawer({ orderId, onClose }: { orderId: string | null
           <DetailRow label="نقطة الاستلام">{order.pickup.address}</DetailRow>
           <DetailRow label="منطقة العميل">{order.areaName}</DetailRow>
           <DetailRow label="وصف العنوان">
-            {order.destination.label}
+            {destinationParts(order).place ?? <span className="text-ink-muted">—</span>}
             {isAreaOnly(order.destination) && <span className="block text-xs text-amber-800">{NO_EXACT_LOCATION}</span>}
             {order.destination.note && <span className="block text-xs text-ink-soft">ملاحظة: {order.destination.note}</span>}
           </DetailRow>
@@ -92,8 +94,18 @@ export function OrderDetailDrawer({ orderId, onClose }: { orderId: string | null
             {formatMoney(order.deliveryPrice)}
             <span className="block text-xs text-ink-muted">حُفظت {formatDateTime(order.pricingSnapshotAt)}</span>
           </DetailRow>
-          <DetailRow label="هاتف العميل">{order.customerPhone ? <span dir="ltr">{order.customerPhone}</span> : <span className="text-ink-muted">غير مُدخل</span>}</DetailRow>
-          <DetailRow label="قيمة الطلب">{order.mealValue !== undefined ? formatMoney(order.mealValue) : <span className="text-ink-muted">غير مُدخلة</span>}</DetailRow>
+          <DetailRow label="هاتف العميل">{order.customerPhone ? <span dir="ltr">{order.customerPhone}</span> : <span className="text-ink-muted">غير مضاف</span>}</DetailRow>
+          <DetailRow label="عمولة شهم">
+            {order.commissionFils !== undefined ? (
+              <>
+                {formatMoney(order.commissionFils)} <span dir="ltr" className="text-xs text-ink-muted">({formatPercentBp(order.commissionBp ?? 0)})</span>
+                <span className="block text-xs text-ink-muted">{order.status === 'delivered' ? 'خُصمت عند التسليم' : 'محجوزة — تُخصم عند التسليم'}</span>
+              </>
+            ) : (
+              <span className="text-ink-muted">{order.captainId ? 'لا عمولة (قُبل قبل تفعيل العمولة)' : 'تُحدَّد عند قبول الكابتن'}</span>
+            )}
+          </DetailRow>
+          <DetailRow label="مجموع الطلب">{order.mealValue !== undefined ? formatMoney(order.mealValue) : <span className="text-ink-muted">غير مضاف</span>}</DetailRow>
           <DetailRow label="الكابتن">
             {captain ? (
               <>

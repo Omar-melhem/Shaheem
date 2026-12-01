@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Eye, MapPin, Pencil, Plus, Power, RotateCcw, Star, Users, Wallet } from 'lucide-react';
-import { useAppStore } from '@/application/store';
-import { useCaptainViews, useNow, type CaptainView } from '@/application/hooks';
+import { useAppStore } from '@/app/state';
+import { useCaptainViews, useNow, type CaptainView } from '@/shared/hooks/application';
 import type { Captain } from '@/domain/types';
 import { formatMoney } from '@/domain/money';
 import { describeReasons } from '@/domain/eligibility';
@@ -15,6 +15,7 @@ import { CaptainFormDialog } from './CaptainFormDialog';
 import { CaptainDetailDrawer } from './CaptainDetailDrawer';
 import { CaptainRatingForm } from './CaptainRatingForm';
 import { CaptainStatusDialog } from './CaptainStatusDialog';
+import { DuplicateUsernamesNotice } from '../DuplicateUsernamesNotice';
 
 type AccountFilter = '' | 'active' | 'inactive';
 type AvailabilityFilter = '' | 'available' | 'busy' | 'offline';
@@ -25,12 +26,12 @@ const AVAILABILITY_LABEL = { available: 'متاح', busy: 'في توصيل', off
 
 const HEADERS = ['الكابتن', 'الحساب', 'التوفر', 'الأهلية للعروض', 'آخر موقع', 'المحفظة', 'التقييم', 'المكتملة'];
 const LEGEND = [
-  { icon: <Eye />, label: 'التفاصيل وسجل التوصيلات' },
-  { icon: <Pencil />, label: 'تعديل البيانات' },
-  { icon: <Wallet />, label: 'شحن المحفظة' },
-  { icon: <Star />, label: 'تقييم الكابتن' },
-  { icon: <MapPin />, label: 'فتح الموقع على الخريطة' },
-  { icon: <Power />, label: 'تفعيل / إيقاف الحساب' },
+  { icon: <Eye />, label: 'عرض التفاصيل', description: 'ملف الكابتن وسجل توصيلاته.' },
+  { icon: <Pencil />, label: 'تعديل البيانات', description: 'الاسم والهاتف وبيانات الدخول.' },
+  { icon: <Wallet />, label: 'شحن المحفظة', description: 'إضافة رصيد لمحفظة الكابتن.' },
+  { icon: <Star />, label: 'تقييم الكابتن', description: 'تقييم من 1 إلى 5 نجوم.' },
+  { icon: <MapPin />, label: 'فتح الموقع على الخريطة', description: 'يظهر على الخريطة الحية. غير متاح إن لم يُسجَّل للكابتن موقع بعد.' },
+  { icon: <Power />, label: 'تفعيل / إيقاف الحساب', description: 'يطلب تأكيداً أولاً. الكابتن الموقوف لا يستلم عروض الطلبات.' },
 ];
 
 export function CaptainsPage() {
@@ -76,8 +77,9 @@ export function CaptainsPage() {
         description="تسجيل الكباتن ومتابعة التوفر والأهلية والموقع والمحفظة."
         actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>إضافة كابتن</Button>}
       />
+      <DuplicateUsernamesNotice />
       <Card className="mb-4 flex flex-wrap items-end gap-3 p-4">
-        <SearchField label="بحث في الكباتن" className="min-w-[220px] max-w-md flex-1" placeholder="ابحث بالاسم أو الهاتف" value={q} onChange={(e) => setQ(e.target.value)} />
+        <SearchField label="بحث في الكباتن" className="min-w-0 w-full sm:w-auto sm:min-w-[200px] max-w-md flex-1" placeholder="ابحث بالاسم أو الهاتف" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="w-full sm:w-44">
         <Select aria-label="حالة الحساب" value={account} onChange={(e) => setAccount(e.target.value as AccountFilter)}>
           <option value="">كل الحسابات</option>
@@ -94,13 +96,16 @@ export function CaptainsPage() {
         </Select>
         </div>
         {filtering && <Button variant="ghost" icon={<RotateCcw className="h-4 w-4" />} onClick={reset}>مسح الفلاتر</Button>}
-        <p className="ms-auto text-sm text-ink-muted" aria-live="polite">{filtered.length} من {views.length} كابتن</p>
       </Card>
-      <Card className="overflow-hidden">
+      <Card>
         {filtered.length === 0 ? (
-          <EmptyState icon={<Users className="h-6 w-6" />} title="لا يوجد كباتن مطابقون" />
+          <EmptyState
+            icon={<Users className="h-6 w-6" />}
+            title="لا يوجد كباتن مطابقون"
+            action={filtering && <Button variant="outline" icon={<RotateCcw className="h-4 w-4" />} onClick={reset}>مسح الفلاتر</Button>}
+          />
         ) : (
-          <DataTable headers={HEADERS} actionsLegend={LEGEND} minWidth={1080}>
+          <DataTable headers={HEADERS} actionsLegend={LEGEND} legendTitle="شرح إجراءات الكباتن" toolbar={<span aria-live="polite">{filtered.length} من {views.length} كابتن</span>} minWidth={1080}>
             {filtered.map((v) => {
               const c = v.captain;
               const avail = availabilityOf(v);
@@ -108,7 +113,7 @@ export function CaptainsPage() {
                 <tr key={c.id}>
                   <td className="px-4 py-3">
                     <p className="whitespace-nowrap font-bold text-ink">{c.fullName}</p>
-                    <p className="text-xs text-ink-muted" dir="ltr" style={{ textAlign: 'right' }}>{c.phone}</p>
+                    <p className="whitespace-nowrap text-xs text-ink-muted" dir="ltr" style={{ textAlign: 'right' }}>{c.phone}</p>
                   </td>
                   <td className="px-4 py-3"><Badge tone={c.status === 'active' ? 'success' : 'danger'} dot>{c.status === 'active' ? 'مفعّل' : 'موقوف'}</Badge></td>
                   <td className="px-4 py-3">{c.status === 'active' ? <CaptainStatusBadge status={avail} /> : <span className="text-xs text-ink-muted">—</span>}</td>
@@ -127,7 +132,7 @@ export function CaptainsPage() {
                     <IconAction icon={<Pencil />} label="تعديل البيانات" onClick={() => setEditing(c)} />
                     <IconAction icon={<Wallet />} label="شحن المحفظة" tone="secondary" onClick={() => setRecharging(v)} />
                     <IconAction icon={<Star />} label="تقييم الكابتن" onClick={() => setRating(c)} />
-                    <IconAction icon={<MapPin />} label="فتح الموقع على الخريطة" to={`/admin/map?captain=${c.id}`} disabled={!c.lastLocation} />
+                    <IconAction icon={<MapPin />} label="فتح الموقع على الخريطة" to={`/admin/map?captain=${c.id}`} disabled={v.presence === 'hidden'} disabledReason="لا يظهر على الخريطة الحية: غير متاح أو لا يوجد موقع محدَّث" />
                     <IconAction icon={<Power />} label={c.status === 'active' ? 'إيقاف الحساب' : 'تفعيل الحساب'} tone={c.status === 'active' ? 'danger' : 'secondary'} onClick={() => setToggling(c)} />
                   </RowActions>
                 </tr>

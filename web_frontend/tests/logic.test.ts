@@ -1,16 +1,16 @@
-import './setup';
-import { useAppStore, captainEligibility } from '@/application/store';
+import { useAppStore, captainEligibility } from '@/app/state';
 import { merchantZoneOptions, pricedAreaIds, resolveZoneFee } from '@/application/queries';
 import { polygonCentroid } from '@/domain/geo';
-import { DISPATCH_ROUND_SEC, MAX_DISPATCH_ROUNDS, ROUNDS_EXHAUSTED_REASON, isAutoDispatchEligible } from '@/domain/dispatch';
+import { DISPATCH_ROUND_SEC, MAX_DISPATCH_RADIUS_M, MAX_DISPATCH_ROUNDS, isAutoDispatchEligible, roundPolicy } from '@/domain/dispatch';
 import { commissionFils, isValidCommissionBp } from '@/domain/commission';
 import { ammanDayKey, ammanWallTimeToEpoch, lastThreeAmmanDays } from '@/domain/time';
 import { areaLabel, isDestinationActive } from '@/domain/regions';
 import { isValidOptionalPhone, isValidPhone, normalizePhone } from '@/domain/phone';
-import { destinationPinError, isAreaOnly } from '@/domain/destination';
+import { AREA_HAS_NO_BOUNDARY, destinationPinError, isAreaOnly } from '@/domain/destination';
 import { formatJodInput, parseJodAmount, parseJodInput } from '@/domain/money';
 import { previewPricingCopy } from '@/application/pricingCopy';
-import { ACTIVITY_DAYS, MERCHANT_RECENT_PREVIEW, availabilitySummary, merchantOrderOverview, operationalAlerts, operationalKpis, orderActivity, platformKpis } from '@/application/dashboard';
+import { MERCHANT_RECENT_PREVIEW, merchantOrderOverview, operationalKpis, platformKpis } from '@/application/dashboard';
+import { dispatchQueues } from '@/application/dispatchQueues';
 import { check, finish, section } from './harness';
 
 // Business-rule checks against the real store and seed. Run with `npm test`.
@@ -33,7 +33,7 @@ check(S().merchants.find((m) => m.id === 'm-yasmine')!.category === null, 'legac
 const y = S().merchants.find((m) => m.id === 'm-yasmine')!;
 const { id: _i, createdAt: _c, status: _s, ...yIn } = y;
 check(!S().updateMerchant(y.id, yIn).ok, 'editing uncategorised merchant requires a category');
-check(S().updateMerchant(y.id, { ...yIn, category: 'bakery' }).ok && S().merchants.find((m) => m.id === y.id)!.category === 'bakery', 'Admin sets category on edit');
+check(S().updateMerchant(y.id, { ...yIn, category: 'sweets_shop' }).ok && S().merchants.find((m) => m.id === y.id)!.category === 'sweets_shop', 'Admin sets category on edit');
 
 section('Zone pricing setup (Spec §13)');
 const created = S().createMerchant({ businessName: 'مطعم الجبيهة', category: 'restaurant', phone: '0790000999', cityId: 'amman', areaId: 'a-jubaiha', pickup: { lat: 32.02, lng: 35.87 }, username: 'jubeiha', password: 'secret1' });
@@ -75,9 +75,9 @@ check(S().orders.find((o) => o.id === order1.id)!.deliveryPrice === 2000, 'first
 
 section('Request validation');
 check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-abdoun', location: at('a-abdoun') }).ok, 'zone not enabled for merchant rejected');
-check(S().createOrder(mid, { customerPhone: '', areaId: 'a-khalda', location: at('a-khalda') }).ok, 'customer phone is optional (CR v1.3 §8.4)');
+check(S().createOrder(mid, { customerPhone: '', areaId: 'a-khalda', location: at('a-khalda') }).ok, 'customer phone is optional (owner decision 2026-11-15)');
 const noGoods = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda' });
-check(noGoods.ok && S().orders.find((x) => x.id === noGoods.value.id)!.mealValue === undefined, 'no goods/order value is collected (CR v1.4 §4)');
+check(noGoods.ok && S().orders.find((x) => x.id === noGoods.value.id)!.mealValue === undefined, 'a blank «مجموع الطلب» is stored as absent, never 0');
 S().setMerchantAreaPriceStatus(mid, 'a-tla', false);
 check(!merchantZoneOptions(S(), mid).some((z) => z.area.id === 'a-tla'), 'disabled zone hidden from merchant');
 S().setServiceAreaStatus('a-jubaiha', false);
@@ -99,9 +99,7 @@ for (let i = 0; i < 4; i++) S().advanceDelivery(o.id, offer.captainId);
 check(S().orders.find((x) => x.id === o.id)!.status === 'delivered', 'delivered');
 check(!captainEligibility(S(), S().captains.find((c) => c.id === 'c-yazan')!).eligible, 'wallet eligibility intact');
 
-section('Dispatch rounds: 60 s × 3, then Admin queue (FU-1.2 §5)');
-// One Captain per round so three rounds need only three eligible Captains.
-S().updateDemoSettings({ offerPolicy: 'sequential' });
+section('Dispatch rounds: 5 km → 10 km → 10 km, 60 s each, then Admin queue (owner 2026-11-25)');
 const newOrder = () => {
   const r = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda') });
   return r.ok ? r.value.id : '';
@@ -111,25 +109,25 @@ const pendingOf = (id: string) => S().offers.filter((x) => x.orderId === id && x
 const ROUND_MS = DISPATCH_ROUND_SEC * 1000;
 
 const r1 = newOrder();
-check(orderById(r1).dispatchAttempt === 1 && pendingOf(r1).length === 1, 'round 1 starts immediately');
-const first = pendingOf(r1)[0];
+const round1 = pendingOf(r1);
+check(orderById(r1).dispatchAttempt! >= 1 && round1.length >= 1 && round1.length <= 3, 'a round starts immediately with at most 3 offers');
+check(round1.every((x) => x.distanceMeters! <= roundPolicy(x.attempt!)!.radiusMeters), 'every offer is within its round radius of the Merchant');
+const first = round1[0];
 check(first.expiresAt - first.offeredAt === ROUND_MS && ROUND_MS === 60_000, 'round window is 60 seconds');
 let clock = first.offeredAt;
-clock += ROUND_MS + 1000;
-S().tick(clock);
-check(orderById(r1).dispatchAttempt === 2 && pendingOf(r1)[0]?.attempt === 2, 'no acceptance → round 2 starts automatically');
-check(pendingOf(r1)[0]?.captainId !== first.captainId, 'round 2 goes to the next nearest Captain');
-clock += ROUND_MS + 1000;
-S().tick(clock);
-check(orderById(r1).dispatchAttempt === 3, 'round 3 starts');
-clock += ROUND_MS + 1000;
-S().tick(clock);
+for (let i = 0; i < MAX_DISPATCH_ROUNDS + 1; i++) {
+  clock += ROUND_MS + 1000;
+  S().tick(clock);
+}
 const exhausted = orderById(r1);
-check(exhausted.status === 'dispatch_expired' && exhausted.queueReason === ROUNDS_EXHAUSTED_REASON, 'after 3 rounds → Admin queue with reason');
+const cycleOffers = S().offers.filter((x) => x.orderId === r1 && x.round === exhausted.dispatchRound);
+check(exhausted.status === 'dispatch_expired' && !!exhausted.queueReason, 'no acceptance → Admin queue with a reason');
+check(new Set(cycleOffers.map((x) => x.captainId)).size === cycleOffers.length, 'no Captain is offered the same order twice in a cycle');
+check(cycleOffers.every((x) => x.distanceMeters! <= MAX_DISPATCH_RADIUS_M), 'nobody beyond 10 km is ever offered');
 check(pendingOf(r1).length === 0 && !S().offers.some((x) => x.orderId === r1 && (x.attempt ?? 0) > MAX_DISPATCH_ROUNDS), 'no fourth automatic round');
 S().tick(clock + 5 * ROUND_MS);
 check(orderById(r1).status === 'dispatch_expired', 'stays in the queue — never cancelled or delivered by expiry');
-check(S().dispatchPublic(r1).ok && orderById(r1).dispatchAttempt === 1 && !orderById(r1).queueReason, 'explicit Admin publish starts a new cycle');
+check(S().dispatchPublic(r1).ok && orderById(r1).dispatchAttempt! >= 1 && !orderById(r1).queueReason, 'explicit Admin publish starts a new cycle');
 S().cancelOrder(r1, 'تنظيف الاختبار');
 
 const r2 = newOrder();
@@ -156,7 +154,7 @@ check(isValidOptionalPhone('') && !isValidOptionalPhone('123'), 'optional phone:
 check(!S().createOrder(mid, { customerPhone: '079111111', areaId: 'a-khalda', location: at('a-khalda') }).ok, '9-digit customer phone rejected');
 const spaced = S().createOrder(mid, { customerPhone: '079 111 1111', areaId: 'a-khalda', location: at('a-khalda') });
 check(spaced.ok && orderById(spaced.value.id).customerPhone === '0791111111', 'customer phone stored normalised');
-check(!S().createMerchant({ ...base, category: 'cafe', phone: '079000088', username: 'shortphone' }).ok, 'merchant 9-digit phone rejected');
+check(!S().createMerchant({ ...base, category: 'sweets_shop', phone: '079000088', username: 'shortphone' }).ok, 'merchant 9-digit phone rejected');
 check(!S().createCaptain({ fullName: 'ك', phone: '07900001234', username: 'longphone', password: 'secret1' }).ok, 'captain 11-digit phone rejected');
 check(S().setMerchantAreaPrice(mid, 'a-tla', 1750).ok, 'prices are not phone-validated');
 
@@ -173,11 +171,13 @@ check(!S().createRoute({ governorateId: 'amman', originAreaId: '', destinationAr
 check(JSON.stringify(S().prices) === pricesBefore, 'routes do not change Merchant prices');
 
 section('Merchant City → Area → pin (CR v1.3 §3)');
-const loc = { ...base, category: 'cafe' as const, phone: '0790000777' };
+const loc = { ...base, category: 'online_company' as const, phone: '0790000777' };
 check(!S().createMerchant({ ...loc, cityId: null, username: 'nocity' }).ok, 'City required for a new merchant');
 check(!S().createMerchant({ ...loc, areaId: null, username: 'noarea' }).ok, 'Area required for a new merchant');
 check(!S().createMerchant({ ...loc, cityId: 'irbid', username: 'wrongcity' }).ok, 'Area from another City rejected');
-check(!S().createMerchant({ ...loc, pickup: { lat: 31.95, lng: 35.88 }, username: 'outside' }).ok, 'pin outside the Area polygon rejected, Area not reassigned');
+const outside = S().createMerchant({ ...loc, pickup: { lat: 31.95, lng: 35.88 }, username: 'outside' });
+check(outside.ok && S().merchants.find((m) => m.id === outside.value)!.areaId === 'a-jubaiha', 'a merchant may be registered outside the Area boundary; the Area is never reassigned (owner 2026-11-25)');
+check(!S().createMerchant({ ...loc, pickup: { lat: 0, lng: 0 }, username: 'zero' }).ok, 'an unset (0,0) location is rejected');
 const placed = S().createMerchant({ ...loc, username: 'placed' });
 const placedM = S().merchants.find((m) => placed.ok && m.id === placed.value)!;
 check(placed.ok && placedM.areaId === 'a-jubaiha' && placedM.pickup.lat === 32.02 && placedM.address.includes('الجبيهة'), 'saved with IDs, exact pin and derived label');
@@ -219,54 +219,54 @@ const plain = S().createZone({ governorateId: 'amman', cityId: 'amman', name: '�
 check(plain.ok && S().areas.find((a) => a.id === plain.value)!.polygon.length === 0, 'an area is created by name, with no coordinates');
 
 section('Orders: destination and optional fields (CR v1.3 §8, v1.4 §4)');
-const nameless = S().createOrder(mid, { areaId: 'a-khalda', location: at('a-khalda') });
+const nameless = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda') });
 const namelessOrder = S().orders.find((x) => nameless.ok && x.id === nameless.value.id)!;
-check(nameless.ok && namelessOrder.customerPhone === undefined && namelessOrder.mealValue === undefined, 'name, phone and goods value all absent');
+check(nameless.ok && namelessOrder.customerPhone === PHONE && namelessOrder.mealValue === undefined, 'customer name and goods value absent; required phone retained');
 check(!!namelessOrder.destination.position && !namelessOrder.destination.approximate && namelessOrder.destination.label !== '', 'exact pin and a label stored without a typed description');
 check(S().orders.some((x) => x.mealValue !== undefined), 'older orders keep their recorded goods value (read-only)');
 check(!S().createOrder(mid, { customerPhone: '123', areaId: 'a-khalda', location: at('a-khalda') }).ok, 'a supplied phone must still be 10 digits');
 
 section('Orders: required area, optional exact pin');
 const ordersBefore = S().orders.length;
-check(!S().createOrder(mid, {} as never).ok && !S().createOrder(mid, { areaId: '' }).ok, 'no area → rejected even with a valid value');
+check(!S().createOrder(mid, {} as never).ok && !S().createOrder(mid, { customerPhone: PHONE, areaId: '' }).ok, 'no area → rejected even with a valid value');
 check(!S().createOrder(mid, { location: at('a-khalda') } as never).ok, 'a pin alone does not replace the required area');
-check(!S().createOrder(mid, { areaId: 'خلدا' }).ok, 'typed area name is not an area ID');
+check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'خلدا' }).ok, 'typed area name is not an area ID');
 check(S().orders.length === ordersBefore, 'rejected requests create no order');
 
 const zoneFee = resolveZoneFee(S(), mid, 'a-khalda');
-const areaOnlyResult = S().createOrder(mid, { areaId: 'a-khalda' });
+const areaOnlyResult = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda' });
 const areaOnlyOrder = S().orders.find((x) => areaOnlyResult.ok && x.id === areaOnlyResult.value.id)!;
 check(areaOnlyResult.ok && areaOnlyOrder.areaId === 'a-khalda' && areaOnlyOrder.deliveryPrice === (zoneFee.kind === 'ok' ? zoneFee.price : -1), 'area-only order created with the merchant + area fee');
 check(areaOnlyOrder.destination.position === undefined && !areaOnlyOrder.destination.approximate && isAreaOnly(areaOnlyOrder.destination), 'area-only order stores no coordinates (no centroid, no 0,0)');
 check(areaOnlyOrder.destination.label.includes(areaOnlyOrder.areaName), 'area-only label names the area');
-const placeIgnored = S().createOrder(mid, { areaId: 'a-khalda', placeName: 'مكان وهمي' });
+const placeIgnored = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', placeName: 'مكان وهمي' });
 check(placeIgnored.ok && !S().orders.find((x) => x.id === placeIgnored.value.id)!.destination.label.includes('مكان وهمي'), 'a place name without a pin is not presented as a location');
 
-const withPin = S().createOrder(mid, { areaId: 'a-khalda', location: at('a-khalda') });
+const withPin = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda') });
 const withPinOrder = S().orders.find((x) => withPin.ok && x.id === withPin.value.id)!;
 check(withPin.ok && withPinOrder.areaId === 'a-khalda' && !isAreaOnly(withPinOrder.destination) && withPinOrder.destination.position?.lat === at('a-khalda').lat, 'area + pin stores both');
-const mismatch = S().createOrder(mid, { areaId: 'a-khalda', location: at('a-tla') });
+const mismatch = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-tla') });
 check(!mismatch.ok && mismatch.code === 'pin_outside_area', "pin in another area is rejected, it never switches the area or the fee");
-check(!S().createOrder(mid, { areaId: 'a-khalda', location: { lat: 0, lng: 0 } }).ok, 'fictitious 0,0 pin rejected');
+check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: 0, lng: 0 } }).ok, 'fictitious 0,0 pin rejected');
 check(withPinOrder.deliveryPrice === areaOnlyOrder.deliveryPrice, 'adding a pin does not change the fee');
 
 const areaBeforeEdit = S().areas.find((a) => a.id === 'a-khalda')!;
 check(destinationPinError(areaBeforeEdit, at('a-khalda')) === null && destinationPinError(areaBeforeEdit, at('a-tla')) !== null, 'pin check follows the selected area');
-check(destinationPinError({ ...areaBeforeEdit, polygon: [] }, at('a-khalda')) === null, 'an area with no boundary accepts the optional pin, unverified');
+check(destinationPinError({ ...areaBeforeEdit, polygon: [] }, at('a-khalda')) === AREA_HAS_NO_BOUNDARY, 'an area with no boundary cannot verify a pin, so it is refused (never the whole city)');
 const noBoundaryArea = S().createZone({ governorateId: areaBeforeEdit.governorateId, cityId: areaBeforeEdit.cityId, name: 'منطقة بلا حدود', aliases: [], polygon: [] } as never);
 check(noBoundaryArea.ok, 'area without a boundary can be configured');
 if (noBoundaryArea.ok) {
   check(S().setMerchantAreaPrice(mid, noBoundaryArea.value, 1200).ok && S().setMerchantCoverage(mid, [noBoundaryArea.value], true).ok, 'covered and priced area without a boundary');
-  const noBoundary = S().createOrder(mid, { areaId: noBoundaryArea.value });
+  const noBoundary = S().createOrder(mid, { customerPhone: PHONE, areaId: noBoundaryArea.value });
   check(noBoundary.ok && S().orders.find((x) => x.id === noBoundary.value.id)!.deliveryPrice === 1200, 'area without a boundary can still be ordered area-only');
-  const unverified = S().createOrder(mid, { areaId: noBoundaryArea.value, location: at('a-khalda') });
-  check(unverified.ok && S().orders.find((x) => x.id === unverified.value.id)!.areaId === noBoundaryArea.value, 'its optional pin is kept, never moving the order to another area');
+  const unverified = S().createOrder(mid, { customerPhone: PHONE, areaId: noBoundaryArea.value, location: at('a-khalda') });
+  check(!unverified.ok && unverified.code === 'pin_outside_area', 'a pin on an area without a boundary is refused; the order goes area-only');
 }
-check(!S().createOrder(mid, { areaId: 'a-abdoun' }).ok && resolveZoneFee(S(), mid, 'a-abdoun').kind === 'not_covered', 'not covered → blocked');
+check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-abdoun' }).ok && resolveZoneFee(S(), mid, 'a-abdoun').kind === 'not_covered', 'not covered → blocked');
 S().setMerchantCoverage(mid, ['a-abdoun'], true);
-check(!S().createOrder(mid, { areaId: 'a-abdoun' }).ok && resolveZoneFee(S(), mid, 'a-abdoun').kind === 'no_price', 'covered but no merchant price → blocked, no invented fee');
+check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-abdoun' }).ok && resolveZoneFee(S(), mid, 'a-abdoun').kind === 'no_price', 'covered but no merchant price → blocked, no invented fee');
 S().setMerchantCoverage(mid, ['a-abdoun'], false);
-const staleAreaOnly = S().createOrder(mid, { areaId: 'a-khalda', expectedFee: 1 });
+const staleAreaOnly = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', expectedFee: 1 });
 check(!staleAreaOnly.ok && staleAreaOnly.code === 'fee_changed', 'area-only order still re-confirms a changed fee');
 
 const areaOnlyId = areaOnlyOrder.id;
@@ -288,11 +288,14 @@ for (const raw of ['abc', '-5', '+5', '.', '1.2.3', '50 د.أ', 'NaN', '1e3', ''
 check(filsOf('50.1234') === null && filsOf('1,500') === null, 'a fourth decimal and the ambiguous "1,500" are refused, never guessed');
 check(parseJodInput('0') === 0 && parseJodInput('2') === 2000 && parseJodInput('١٫٥') === 1500, 'parser still serves the Admin money fields');
 
-section('Commission boundary (CR v1.3 §6): nothing charged from browser code');
+section('Commission ledger (owner 2026-11-25): one debit per delivered order');
 const txBefore = S().walletTx.length;
-const debitOrder = S().orders.find((x) => x.status === 'on_the_way')!;
-S().advanceDelivery(debitOrder.id, debitOrder.captainId!);
-check(S().walletTx.length === txBefore && S().walletTx.every((t) => t.amount > 0), 'delivery posts no wallet debit in the prototype');
+const legacyOrder = S().orders.find((x) => x.status === 'on_the_way' && x.commissionFils === undefined)!;
+S().advanceDelivery(legacyOrder.id, legacyOrder.captainId!);
+check(S().walletTx.length === txBefore, 'an order accepted before commission existed is never charged');
+const charged = S().orders.find((x) => x.id === o.id)!;
+const debits = S().walletTx.filter((t) => t.type === 'commission_debit' && t.orderId === o.id);
+check(charged.commissionBp === 2000 && debits.length === 1 && debits[0].amount === -commissionFils(charged.deliveryPrice, 2000), 'the order delivered above has exactly one 20% debit of its fee snapshot');
 
 section('Sub-areas (CR v1.4 §1.2)');
 const parentRes = S().createZone({ governorateId: 'amman', cityId: 'amman', name: 'ضاحية الاختبار', aliases: [] });
@@ -315,7 +318,7 @@ check(imported.ok && imported.value.created === 2 && imported.value.skipped === 
 check(!S().importAreas({ governorateId: 'amman', cityId: 'irbid', lines: 'x' }).ok, 'import needs a city of the governorate');
 
 section('Merchant coverage (CR v1.4 §2)');
-const covTarget = S().createMerchant({ ...base, category: 'cafe', phone: '0790000555', username: 'covtarget' });
+const covTarget = S().createMerchant({ ...base, category: 'online_page', phone: '0790000555', username: 'covtarget' });
 const cid = covTarget.ok ? covTarget.value : '';
 const activeIds = S().areas.filter((a) => isDestinationActive(a, S().areas)).map((a) => a.id);
 check(S().setMerchantCoverage(cid, activeIds, true).ok && S().coverage.filter((c) => c.merchantId === cid).length === activeIds.length, 'select all covers every active destination');
@@ -341,9 +344,9 @@ check(threw, 'a non-integer fee is refused, never floated');
 section('Scheduled requests are Admin-only (CR v1.4 §6)');
 const T = Date.now();
 const offersOf = (id: string) => S().offers.filter((x) => x.orderId === id);
-check(!S().createOrder(mid, { areaId: 'a-khalda', requestType: 'scheduled' }).ok, 'scheduled needs a pickup time');
-check(!S().createOrder(mid, { areaId: 'a-khalda', requestType: 'scheduled', scheduledPickupAt: T - 60_000 }).ok, 'a past pickup time is rejected');
-const sch = S().createOrder(mid, { areaId: 'a-khalda', requestType: 'scheduled', scheduledPickupAt: T + 3 * 3_600_000 });
+check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', requestType: 'scheduled' }).ok, 'scheduled needs a pickup time');
+check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', requestType: 'scheduled', scheduledPickupAt: T - 60_000 }).ok, 'a past pickup time is rejected');
+const sch = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', requestType: 'scheduled', scheduledPickupAt: T + 3 * 3_600_000 });
 const schId = sch.ok ? sch.value.id : '';
 const schOrder = () => S().orders.find((x) => x.id === schId)!;
 check(sch.ok && schOrder().status === 'pending_dispatch' && schOrder().requestType === 'scheduled' && !!schOrder().queueReason, 'scheduled order waits in the Admin queue');
@@ -357,7 +360,7 @@ check(S().assignPrivate(schId, freeCaptain.id).ok && schOrder().status === 'offe
 const privOffer = offersOf(schId).find((x) => x.status === 'pending')!;
 S().rejectOffer(privOffer.id, freeCaptain.id);
 check(schOrder().status === 'pending_dispatch' && schOrder().requestType === 'scheduled' && offersOf(schId).every((x) => x.mode === 'private'), 'a declined private offer returns it to the manual queue, never to broadcast');
-const imm = S().createOrder(mid, { areaId: 'a-khalda' });
+const imm = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda' });
 check(imm.ok && S().orders.find((x) => x.id === imm.value.id)!.requestType === 'immediate' && offersOf(imm.value.id).some((x) => x.mode === 'public'), 'immediate orders keep automatic dispatch');
 S().cancelOrder(schId, 'تنظيف');
 if (imm.ok) S().cancelOrder(imm.value.id, 'تنظيف');
@@ -375,32 +378,30 @@ section('Admin overview and merchant dashboard (application/dashboard.ts)');
   const now = Date.now();
   const st = S();
   const ops = operationalKpis(st.orders, now);
-  check(ops.queue + ops.offered + ops.activeDeliveries <= st.orders.length, 'KPI groups never exceed the order count');
+  check(ops.pendingDispatch + ops.needsAdmin + ops.offered + ops.activeDeliveries <= st.orders.length, 'KPI groups never exceed the order count');
   check(ops.activeDeliveries === st.orders.filter((o) => ['accepted', 'heading_to_pickup', 'picked_up', 'on_the_way'].includes(o.status)).length, 'active deliveries KPI uses the delivery stages');
-  const snaps = [
-    { opStatus: 'available' as const, eligible: true, freshness: 'demo' as const },
-    { opStatus: 'busy' as const, eligible: false, freshness: 'stale' as const },
-    { opStatus: 'offline' as const, eligible: false, freshness: 'none' as const },
-    { opStatus: 'inactive' as const, eligible: false, freshness: 'none' as const },
-  ];
-  const plat = platformKpis({ merchantCount: 6, captains: snaps });
-  check(plat.availableNow === 1 && plat.activeCaptainAccounts === 3 && plat.captains === 4, 'available captains counted out of active accounts only');
-  const sum = availabilitySummary(snaps);
-  check(sum.available === 1 && sum.busy === 1 && sum.offline === 1 && sum.inactive === 1, 'availability summary uses real op statuses');
-  const act = orderActivity(st.orders, now);
-  check(act.length === ACTIVITY_DAYS && act[act.length - 1].dayKey === ammanDayKey(now), 'activity covers 7 Amman days ending today');
-  check(act.reduce((n, d) => n + d.created, 0) === st.orders.filter((o) => act.some((d) => d.dayKey === ammanDayKey(o.createdAt))).length, 'activity counts only real orders in the window');
-  const pending = st.orders.find((o) => o.status === 'pending_dispatch');
-  const alertsOff = operationalAlerts({ orders: st.orders, merchantCount: 6, captains: snaps, publicBroadcast: false });
-  check(alertsOff.some((a) => a.id === 'broadcast-off' && a.to === '/admin/dispatch'), 'broadcast paused raises an actionable alert');
-  check(alertsOff.some((a) => a.id === 'gps'), 'busy captain with stale location raises a GPS alert');
-  const alertsCalm = operationalAlerts({ orders: [], merchantCount: 0, captains: [], publicBroadcast: true });
-  check(alertsCalm.length === 0, 'no invented alerts when nothing needs attention');
-  check(!pending || alertsOff.some((a) => a.id === 'queue'), 'waiting orders raise a queue alert');
+  const plat = platformKpis({ merchantCount: st.merchants.length, captainCount: st.captains.length });
+  check(plat.merchants === st.merchants.length && plat.captains === st.captains.length, 'platform KPIs are the account totals');
+  const q = dispatchQueues(st.orders);
+  const ids = [...q.scheduled, ...q.intervention, ...q.waiting, ...q.offering].map((o) => o.id);
+  check(new Set(ids).size === ids.length, 'distribution queues never list an order twice');
+  check(q.scheduled.every((o) => o.requestType === 'scheduled') && [...q.intervention, ...q.waiting, ...q.offering].every((o) => o.requestType !== 'scheduled'), 'scheduled orders stay in their own queue');
+  check(q.intervention.every((o) => o.status === 'dispatch_expired') && q.waiting.every((o) => o.status === 'pending_dispatch'), 'queues follow the order status');
+  check(q.offering.every((o) => o.status === 'awaiting_captain' || o.status === 'offered_privately'), 'offers list holds only live offers');
   const ov = merchantOrderOverview(st.orders, 'm-sanabel');
   check(ov.active.concat(ov.history).every((o) => o.merchantId === 'm-sanabel'), 'merchant overview is isolated to one merchant');
   check(ov.history.every((o) => o.status === 'delivered' || o.status === 'cancelled') && ov.active.every((o) => o.status !== 'delivered' && o.status !== 'cancelled'), 'active vs finished split');
   check(MERCHANT_RECENT_PREVIEW === 3 && ov.history.slice(0, MERCHANT_RECENT_PREVIEW).length <= 3, 'dashboard preview shows at most three orders');
+}
+
+section('Header broadcast switch uses the one global setting');
+{
+  const activeBefore = S().orders.filter((o) => ['accepted', 'heading_to_pickup', 'picked_up', 'on_the_way'].includes(o.status)).map((o) => o.id + o.status).join();
+  check(S().setPublicBroadcast(false).ok && S().settings.publicBroadcast === false, 'stopping broadcast updates settings.publicBroadcast');
+  const activeAfter = S().orders.filter((o) => ['accepted', 'heading_to_pickup', 'picked_up', 'on_the_way'].includes(o.status)).map((o) => o.id + o.status).join();
+  check(activeBefore === activeAfter, 'stopping broadcast never touches active deliveries');
+  check(S().orders.every((o) => o.status !== 'awaiting_captain'), 'no public offers remain while broadcast is stopped');
+  check(S().setPublicBroadcast(true).ok && S().settings.publicBroadcast === true, 'enabling broadcast restores the same setting');
 }
 
 finish();
