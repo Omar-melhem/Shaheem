@@ -39,7 +39,7 @@ import { AREA_REQUIRED, AREA_UNAVAILABLE, PINNED_LOCATION_LABEL, PIN_INVALID, de
 import { ORDER_TOTAL_ERROR, isValidOrderTotal } from '@/domain/orderTotal';
 import { resolveZoneFee } from './queries';
 import { isUnchangedLegacyLocation, pickupAddressLabel, pickupLocationError } from './merchantLocation';
-import { previewPricingCopy, type PricingCopyMode } from './pricingCopy';
+import { copyMerchantPricing as copyMerchantPricingUseCase } from './pricingCopy';
 import { captainActiveOrder, captainBalance, captainEligibility, captainHeldCommission, eligibleCaptains } from './captainQueries';
 import { pushAlert, transition, uid, withdrawPendingOffers } from './orderMutations';
 import { afterOfferResolved, startPublicDispatch } from './dispatchRounds';
@@ -173,7 +173,7 @@ interface Actions {
 
   setMerchantAreaPrice: (merchantId: ID, areaId: ID, price: Money | null) => Result;
   setMerchantAreaPriceStatus: (merchantId: ID, areaId: ID, active: boolean) => Result;
-  copyMerchantPricing: (sourceId: ID, targetId: ID, mode: PricingCopyMode) => Result<{ changed: number }>;
+  copyMerchantPricing: (sourceId: ID, targetId: ID) => Result<{ copied: number; replaced: number }>;
 
   /** `operationId` is created once per top-up dialog; retrying it never credits twice. */
   rechargeWallet: (captainId: ID, amount: Money, operationId: string) => Result<{ duplicate: boolean }>;
@@ -536,31 +536,8 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             return done;
           }),
 
-        // Applied in one store update: all rows change together or none do. Re-running changes nothing new.
-        copyMerchantPricing: (sourceId, targetId, mode) =>
-          run((d, now) => {
-            if (sourceId === targetId) return fail('لا يمكن نسخ تسعيرة المتجر إلى نفسه');
-            if (!d.merchants.some((m) => m.id === sourceId) || !d.merchants.some((m) => m.id === targetId)) return fail('التاجر غير موجود');
-            const preview = previewPricingCopy(d, sourceId, targetId, mode);
-            const rows = preview.rows.filter((r) => r.action === 'add' || r.action === 'update');
-            if (rows.some((r) => !Number.isInteger(r.sourcePrice) || r.sourcePrice <= 0)) return fail('توجد رسوم غير صالحة لدى المتجر المصدر');
-            if (rows.length === 0) return ok({ changed: 0 });
-            for (const r of rows) {
-              const existing = d.prices.find((p) => p.merchantId === targetId && p.areaId === r.areaId);
-              if (existing) Object.assign(existing, { price: r.sourcePrice, updatedAt: now, updatedBy: ADMIN_ACTOR.name });
-              else d.prices.push({ id: uid('pr'), merchantId: targetId, areaId: r.areaId, price: r.sourcePrice, status: 'active', updatedAt: now, updatedBy: ADMIN_ACTOR.name });
-            }
-            d.pricingAudit.unshift({
-              id: uid('pa'),
-              sourceMerchantId: sourceId,
-              targetMerchantId: targetId,
-              mode,
-              changes: rows.map((r) => ({ areaId: r.areaId, previous: r.targetPrice, next: r.sourcePrice })),
-              actor: ADMIN_ACTOR.name,
-              at: now,
-            });
-            return ok({ changed: rows.length });
-          }),
+        // One rule: the target's pricing becomes the source's (application/pricingCopy.ts), in one store update.
+        copyMerchantPricing: (sourceId, targetId) => run((d, now) => copyMerchantPricingUseCase(d, now, sourceId, targetId)),
 
         // ----- Wallet, commission and accounts (Admin only; demo ledger — see walletLedger.ts) -----
         rechargeWallet: (captainId, amount, operationId) => run((d, now) => rechargeCaptainWallet(d, now, captainId, amount, operationId)),
