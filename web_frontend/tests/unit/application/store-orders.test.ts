@@ -32,10 +32,10 @@ describe('createOrder validation', () => {
     expect(s.state().createOrder('m-sanabel', { customerPhone: PHONE, areaId: 'a-abdoun' })).toMatchObject({ ok: false, error: AREA_UNAVAILABLE });
   });
 
-  it('rejects an invalid pin and a pin outside the legacy area boundary', () => {
+  it('an order needs no customer pin, polygon or city (D-A88, D-A94)', () => {
     const s = newStore();
-    expect(s.state().createOrder('m-sanabel', { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: 200, lng: 0 } })).toMatchObject({ code: 'invalid_pin' });
-    expect(s.state().createOrder('m-sanabel', { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: 31.0, lng: 35.0 } })).toMatchObject({ code: 'pin_outside_area' });
+    const { id } = valueOf(s.state().createOrder('m-sanabel', { areaId: 'a-khalda' }));
+    expect(order(s, id).destination.position).toBeUndefined();
   });
 
   it('refuses when the fee changed since the merchant saw it, and reports the current fee', () => {
@@ -67,12 +67,6 @@ describe('createOrder success', () => {
     expect(pending.length).toBeLessThanOrEqual(3); // round 1: up to 3 nearest within 5 km
     expect(pending.every((x) => x.distanceMeters! <= 5_000)).toBe(true);
     expect(s.state().alerts[0].kind).toBe('new_order');
-  });
-
-  it('a pinned order stores the pin and the place name', () => {
-    const s = newStore();
-    const { id } = valueOf(s.state().createOrder('m-sanabel', { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: 31.99, lng: 35.83 }, placeName: ' بناية ' }));
-    expect(order(s, id).destination).toMatchObject({ position: { lat: 31.99, lng: 35.83 }, label: 'بناية' });
   });
 
   it('with broadcast off, a new order waits in the Admin queue', () => {

@@ -22,8 +22,7 @@ import { describeReasons } from '@/domain/eligibility';
 import { isValidLatLng, moveTowards, haversineMeters } from '@/domain/geo';
 import { isAutoDispatchEligible } from '@/domain/dispatch';
 import { isDestinationActive } from '@/domain/regions';
-import { isGovernorateId } from '@/domain/governorates';
-import { cityName, isCityInGovernorate } from '@/domain/cities';
+import { governorateName, isGovernorateId } from '@/domain/governorates';
 import { ACCOUNT_PASSWORD_REQUIRED, USERNAME_INVALID, USERNAME_TAKEN, canonicalUsername, isAccountPasswordAcceptable, isValidUsername, normalizeUsername } from '@/domain/account';
 import { DEMO_ADMIN, isUsernameTaken } from './accountIdentity';
 import { CUSTOMER_PHONE_ERROR, PHONE_ERROR, isValidOptionalPhone, isValidPhone, normalizePhone } from '@/domain/phone';
@@ -34,7 +33,7 @@ import {
   isInQueue,
 } from '@/domain/orderStatus';
 import { formatMoney } from '@/domain/money';
-import { AREA_REQUIRED, AREA_UNAVAILABLE, PINNED_LOCATION_LABEL, PIN_INVALID, destinationPinError } from '@/domain/destination';
+import { AREA_REQUIRED, AREA_UNAVAILABLE } from '@/domain/destination';
 import { ORDER_TOTAL_ERROR, isValidOrderTotal } from '@/domain/orderTotal';
 import { resolveZoneFee } from './queries';
 import { isUnchangedLegacyLocation, pickupAddressLabel, pickupLocationError } from './merchantLocation';
@@ -71,10 +70,6 @@ export interface CreateOrderInput {
   deliveryNotes?: string;
   /** Required delivery area chosen from the list. The fee comes from Merchant + this area. */
   areaId: ID;
-  /** Optional exact customer pin; it must lie inside the area and never affects the fee. */
-  location?: LatLng | null;
-  /** Name of the searched place, if the pin came from search. */
-  placeName?: string;
   /** Immediate (default) is auto-dispatched; scheduled goes to the Admin manual queue only (CR v1.4 §6). */
   requestType?: RequestType;
   /** Required for scheduled requests: Captain pickup time at the Merchant, epoch ms, in the future. */
@@ -87,18 +82,16 @@ export interface CreateOrderInput {
 
 export interface ZoneInput {
   governorateId: string;
-  cityId: string;
-  /** Set to create a sub-area (قسم) under a top-level area; it inherits the parent's governorate and city. */
+  /** Set to create a subdivision under a top-level area; it inherits the parent's governorate. */
   parentId?: ID | null;
   name: string;
   aliases: string[];
   notes?: string;
 }
 
-/** One line per area, or "Area / Sub-area". Names only: no coordinates are invented. */
+/** One line per area, or "Area / Subdivision". Names only: no coordinates are invented. */
 export interface AreaImportInput {
   governorateId: string;
-  cityId: string;
   lines: string;
 }
 
@@ -110,8 +103,18 @@ export interface RouteInput {
 
 export type Session = { role: 'admin'; id: 'admin' } | { role: 'merchant'; id: ID } | { role: 'captain'; id: ID };
 
-/** The address label is derived from City + Area; it is not typed by Admin. */
-export type MerchantInput = Omit<Merchant, 'id' | 'createdAt' | 'status' | 'address'>;
+/**
+ * The address label is derived from Governorate + Area; it is not typed by Admin. `governorateId` is
+ * the form's first choice, validated against the Area's governorate and not stored on the Merchant
+ * (the Area carries it). Legacy `cityId` is never written.
+ */
+export type MerchantInput = Omit<Merchant, 'id' | 'createdAt' | 'status' | 'address' | 'cityId'> & { governorateId?: string | null };
+
+/** The governorate the form chose, or (when omitted) the one of the chosen Area. */
+const withGovernorate = (areas: ServiceArea[], input: MerchantInput) => ({
+  ...input,
+  governorateId: input.governorateId ?? areas.find((a) => a.id === input.areaId)?.governorateId ?? null,
+});
 export type CaptainInput = Pick<Captain, 'fullName' | 'phone' | 'username' | 'password'>;
 
 export { DEMO_ADMIN };
@@ -134,12 +137,16 @@ function credentialsFailure(data: AppData, creds: { username: string; password: 
 }
 
 /** An existing zone with the same name/alias, if any (no duplicate zones — Spec §4). */
-/** Same name or alias among siblings (same city, same parent). Equal names elsewhere are allowed (CR v1.4 §1.2). */
+/**
+ * Same normalized name or alias among siblings — same governorate and same parent (owner 2026-12-02,
+ * D-A95). Area names are not unique country-wide; equal names in another governorate or under
+ * another parent are allowed. Existing duplicates from before are reported, never merged.
+ */
 function duplicateZone(data: AppData, input: ZoneInput, exceptId?: ID): ServiceArea | undefined {
   const names = [input.name, ...input.aliases].map(normalizeName).filter(Boolean);
   const parentId = input.parentId ?? null;
   return data.areas.find(
-    (a) => a.id !== exceptId && a.cityId === input.cityId && (a.parentId ?? null) === parentId && [a.name, ...a.aliases].map(normalizeName).some((n) => names.includes(n)),
+    (a) => a.id !== exceptId && a.governorateId === input.governorateId && (a.parentId ?? null) === parentId && [a.name, ...a.aliases].map(normalizeName).some((n) => names.includes(n)),
   );
 }
 
@@ -319,8 +326,9 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
         },
 
         // ----- Merchants -----
-        createMerchant: (input) =>
+        createMerchant: (raw) =>
           run((d, now) => {
+            const input = withGovernorate(d.areas, raw);
             if (!input.businessName.trim()) return fail('اسم النشاط التجاري مطلوب');
             if (!isMerchantCategory(input.category)) return fail('اختر فئة النشاط التجاري');
             if (!isValidPhone(input.phone)) return fail(PHONE_ERROR);
@@ -329,11 +337,13 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             const credErr = credentialsFailure(d, input);
             if (credErr) return credErr;
             const id = uid('m');
-            d.merchants.push({ ...input, username: normalizeUsername(input.username), address: pickupAddressLabel(d.areas, undefined, input), phone: normalizePhone(input.phone), id, status: 'active', createdAt: now });
+            const { governorateId: _governorate, cityId: _legacyCity, ...fields } = input as typeof input & { cityId?: unknown };
+            d.merchants.push({ ...fields, username: normalizeUsername(input.username), address: pickupAddressLabel(d.areas, undefined, input), phone: normalizePhone(input.phone), id, status: 'active', createdAt: now });
             return ok(id);
           }),
-        updateMerchant: (id, input) =>
+        updateMerchant: (id, raw) =>
           run((d) => {
+            const input = withGovernorate(d.areas, raw);
             const m = d.merchants.find((x) => x.id === id);
             if (!m) return fail('التاجر غير موجود');
             if (!input.businessName.trim()) return fail('اسم النشاط التجاري مطلوب');
@@ -345,7 +355,8 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             }
             const credErr = credentialsFailure(d, input, id);
             if (credErr) return credErr;
-            Object.assign(m, { ...input, username: normalizeUsername(input.username), address: pickupAddressLabel(d.areas, m, input), phone: normalizePhone(input.phone) });
+            const { governorateId: _governorate, cityId: _legacyCity, ...fields } = input as typeof input & { cityId?: unknown };
+            Object.assign(m, { ...fields, username: normalizeUsername(input.username), address: pickupAddressLabel(d.areas, m, input), phone: normalizePhone(input.phone) });
             return done;
           }),
         setMerchantStatus: (id, active) =>
@@ -417,15 +428,14 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             const parentCheck = zoneParent(d, raw);
             if (typeof parentCheck === 'string') return fail(parentCheck);
             const { parent } = parentCheck;
-            const input = parent ? { ...raw, governorateId: parent.governorateId, cityId: parent.cityId } : raw;
+            const input = parent ? { ...raw, governorateId: parent.governorateId } : raw;
             if (!isGovernorateId(input.governorateId)) return fail('اختر المحافظة أولاً');
-            if (!isCityInGovernorate(input.cityId, input.governorateId)) return fail('اختر مدينة تابعة للمحافظة');
             if (!input.name.trim()) return fail(parent ? 'اسم القسم مطلوب' : 'اسم المنطقة مطلوب');
             const aliases = input.aliases.map((a) => a.trim()).filter(Boolean);
             const dup = duplicateZone(d, { ...input, aliases });
             if (dup) return fail(`يوجد ${parent ? 'قسم' : 'منطقة'} بنفس الاسم أو الاسم البديل في نفس المكان: «${dup.name}»`);
             const id = uid('a');
-            d.areas.push({ id, governorateId: input.governorateId, cityId: input.cityId, parentId: parent?.id ?? null, name: input.name.trim(), aliases, notes: input.notes?.trim() || undefined, polygon: [], status: 'active', createdAt: now, updatedAt: now });
+            d.areas.push({ id, governorateId: input.governorateId, parentId: parent?.id ?? null, name: input.name.trim(), aliases, notes: input.notes?.trim() || undefined, polygon: [], status: 'active', createdAt: now, updatedAt: now });
             return ok(id);
           }),
         updateZone: (id, patch) =>
@@ -433,22 +443,18 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             const a = d.areas.find((x) => x.id === id);
             if (!a) return fail('المنطقة غير موجودة');
             if (patch.name !== undefined && !patch.name.trim()) return fail('اسم المنطقة مطلوب');
-            if (a.parentId && ((patch.cityId && patch.cityId !== a.cityId) || (patch.governorateId && patch.governorateId !== a.governorateId))) {
-              return fail('القسم يتبع مدينة منطقته الأم');
-            }
-            const nextCity = patch.cityId ?? a.cityId;
-            if (nextCity !== a.cityId && d.areas.some((x) => x.parentId === id)) return fail('لا يمكن نقل منطقة لها أقسام إلى مدينة أخرى');
-            if (!isCityInGovernorate(nextCity, patch.governorateId ?? a.governorateId)) return fail('اختر مدينة تابعة للمحافظة');
-            if (nextCity !== a.cityId && d.merchants.some((m) => m.areaId === id)) return fail('لا يمكن نقل منطقة مرتبطة بمواقع تجار إلى مدينة أخرى');
+            const moving = patch.governorateId !== undefined && patch.governorateId !== a.governorateId;
+            if (a.parentId && moving) return fail('التقسيم يتبع محافظة منطقته الأم');
             if (patch.governorateId !== undefined && !isGovernorateId(patch.governorateId)) return fail('اختر المحافظة');
+            if (moving && d.areas.some((x) => x.parentId === id)) return fail('لا يمكن نقل منطقة لها تقسيمات إلى محافظة أخرى');
+            if (moving && d.merchants.some((m) => m.areaId === id)) return fail('لا يمكن نقل منطقة مرتبطة بمواقع تجار إلى محافظة أخرى');
             if (patch.governorateId && patch.governorateId !== a.governorateId && d.routes.some((r) => r.originAreaId === id || r.destinationAreaId === id)) {
               return fail('لا يمكن نقل منطقة مرتبطة بمسارات توصيل إلى محافظة أخرى — احذف مساراتها أولاً');
             }
-            const next: ZoneInput = { governorateId: patch.governorateId ?? a.governorateId, cityId: nextCity, parentId: a.parentId, name: patch.name ?? a.name, aliases: (patch.aliases ?? a.aliases).map((x) => x.trim()).filter(Boolean) };
+            const next: ZoneInput = { governorateId: patch.governorateId ?? a.governorateId, parentId: a.parentId, name: patch.name ?? a.name, aliases: (patch.aliases ?? a.aliases).map((x) => x.trim()).filter(Boolean) };
             const dup = duplicateZone(d, next, id);
             if (dup) return fail(`توجد منطقة بنفس الاسم أو الاسم البديل: «${dup.name}»`);
             a.governorateId = next.governorateId;
-            a.cityId = next.cityId;
             a.name = next.name.trim();
             a.aliases = next.aliases;
             if (patch.notes !== undefined) a.notes = patch.notes.trim() || undefined;
@@ -465,20 +471,19 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
           }),
 
         // Bulk catalogue entry from typed names (CR v1.4 §1.2). Existing names are skipped, never duplicated.
-        importAreas: ({ governorateId, cityId, lines }) =>
+        importAreas: ({ governorateId, lines }) =>
           run((d, now) => {
             if (!isGovernorateId(governorateId)) return fail('اختر المحافظة أولاً');
-            if (!isCityInGovernorate(cityId, governorateId)) return fail('اختر مدينة تابعة للمحافظة');
             const rows = lines.split('\n').map((l) => l.split(/\s*[/›>]\s*/).map((x) => x.trim()).filter(Boolean)).filter((r) => r.length > 0);
             if (rows.length === 0) return fail('اكتب اسم منطقة واحدة على الأقل');
             if (rows.some((r) => r.length > 2)) return fail('مستويان كحد أقصى في السطر: «منطقة» أو «منطقة / قسم»');
             let created = 0;
             let skipped = 0;
             const ensure = (name: string, parentId: ID | null): ID => {
-              const existing = duplicateZone(d, { governorateId, cityId, parentId, name, aliases: [] });
+              const existing = duplicateZone(d, { governorateId, parentId, name, aliases: [] });
               if (existing) { skipped++; return existing.id; }
               const id = uid('a');
-              d.areas.push({ id, governorateId, cityId, parentId, name, aliases: [], polygon: [], status: 'active', createdAt: now, updatedAt: now });
+              d.areas.push({ id, governorateId, parentId, name, aliases: [], polygon: [], status: 'active', createdAt: now, updatedAt: now });
               created++;
               return id;
             };
@@ -619,12 +624,6 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             // Read the current fee for Merchant + chosen area at confirmation (Spec §8, §10).
             const resolution = resolveZoneFee(d, merchantId, input.areaId);
             if (resolution.kind !== 'ok') return fail(AREA_UNAVAILABLE, { code: resolution.kind });
-            const pin = input.location ?? undefined;
-            if (pin) {
-              if (!isValidLatLng(pin)) return fail(PIN_INVALID, { code: 'invalid_pin' });
-              const pinError = destinationPinError(resolution.area, pin);
-              if (pinError) return fail(pinError, { code: 'pin_outside_area' });
-            }
             if (input.expectedFee !== undefined && input.expectedFee !== resolution.price) {
               return fail(`تغيّرت رسوم التوصيل لهذه المنطقة إلى ${formatMoney(resolution.price)}. راجع الرسوم الجديدة وأكّد مرة أخرى.`, {
                 code: 'fee_changed',
@@ -642,9 +641,9 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
               customerName: input.customerName?.trim() || undefined,
               deliveryInstructions: input.deliveryNotes?.trim() || undefined,
               destination: {
-                label: pin ? input.placeName?.trim() || PINNED_LOCATION_LABEL : `منطقة ${zone.name}`,
-                address: `${zone.name}، ${cityName(zone.cityId)}`,
-                position: pin,
+                // Area only: no customer coordinates in V1 (D-A88). Older orders keep any pin they had.
+                label: `منطقة ${zone.name}`,
+                address: `${zone.name}، ${governorateName(zone.governorateId)}`,
               },
               areaId: zone.id,
               areaName: zone.name,

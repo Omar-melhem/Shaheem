@@ -5,7 +5,6 @@ import { useSession } from '@/app/session';
 import { useAppStore } from '@/app/state';
 import { merchantZoneOptions, type MerchantZoneOption } from '@/application/queries';
 import { governorateName } from '@/domain/governorates';
-import { cityName } from '@/domain/cities';
 import { formatMoney } from '@/domain/money';
 import { Logo } from '@/shared/components/Logo';
 import { Button, Card, EmptyState, SearchField } from '@/shared/components/ui';
@@ -17,14 +16,12 @@ interface Group {
   rows: MerchantZoneOption[];
 }
 
-/** Groups destinations by governorate › city, keeping each section right after its parent. */
+/** Groups destinations by governorate (no City layer, D-A94), keeping each subdivision right after its parent. */
 function groupOptions(options: MerchantZoneOption[]): Group[] {
   const groups = new Map<string, Group>();
   for (const o of options) {
-    const key = `${o.area.governorateId}|${o.area.cityId}`;
-    const gov = governorateName(o.area.governorateId);
-    const city = cityName(o.area.cityId);
-    if (!groups.has(key)) groups.set(key, { key, title: gov === city ? city : `${gov} › ${city}`, rows: [] });
+    const key = o.area.governorateId;
+    if (!groups.has(key)) groups.set(key, { key, title: governorateName(o.area.governorateId), rows: [] });
     groups.get(key)!.rows.push(o);
   }
   return [...groups.values()].sort((a, b) => a.title.localeCompare(b.title, 'ar'));

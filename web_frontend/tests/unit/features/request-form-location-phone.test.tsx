@@ -57,16 +57,16 @@ describe('customer phone rule (issue 8)', () => {
   });
 });
 
-describe('location is required: area or map pin (issue 7)', () => {
-  it('labels say the location is required and either input satisfies it', () => {
+// Owner decision 2026-12-02 (D-A88): the delivery Area is required; there is no customer map pin.
+describe('delivery area is required; no customer pin', () => {
+  it('shows one required area select and no map or place search for the customer', () => {
     renderPanel();
-    const group = screen.getByRole('group', { name: /موقع التوصيل/ });
-    expect(group).toHaveTextContent('مطلوب');
-    expect(group).toHaveTextContent('اختر المنطقة من القائمة أو اضغط على الخريطة — يكفي أحدهما.');
-    expect(group).not.toHaveTextContent('اختياري');
+    const select = screen.getByLabelText(/منطقة التوصيل/, { selector: 'select' });
+    expect(select).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/الموقع الدقيق|اضغط على الخريطة|ابحث عن شارع/);
   });
 
-  it('cannot be submitted without a location', async () => {
+  it('cannot be submitted without an area', async () => {
     renderPanel();
     await submit();
     expect(screen.getByText(LOCATION_REQUIRED)).toBeInTheDocument();
@@ -80,32 +80,10 @@ describe('location is required: area or map pin (issue 7)', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('a pin dropped first selects the merchant area that contains it', () => {
+  it('the hook exposes no pin API', () => {
     const { result } = renderHook(() => useRequestCaptainForm(sanabel()));
-    act(() => result.current.setPin({ position: polygonCentroid(area('a-khalda').polygon) }));
-    expect(result.current.form.areaId).toBe('a-khalda');
-    expect(result.current.form.location).not.toBeNull();
-    expect(result.current.pinNotice).toContain('خلدا');
-    expect(result.current.resolution?.kind).toBe('ok');
-    let opened = false;
-    act(() => { opened = result.current.openReview(); });
-    expect(opened).toBe(true);
-  });
-
-  it('a pin outside every merchant area is refused with a clear message', () => {
-    const { result } = renderHook(() => useRequestCaptainForm(sanabel()));
-    act(() => result.current.setPin({ position: { lat: 31.5, lng: 36.5 } }));
-    expect(result.current.form.areaId).toBeNull();
-    expect(result.current.form.location).toBeNull();
-    expect(result.current.areaError).toBe(PIN_OUTSIDE_COVERAGE);
-  });
-
-  it('a pin in an area the merchant cannot order to (unpriced) is not used', () => {
-    // Sanabel has no price for Abdoun in the seed.
-    const { result } = renderHook(() => useRequestCaptainForm(sanabel()));
-    act(() => result.current.setPin({ position: polygonCentroid(area('a-abdoun').polygon) }));
-    expect(result.current.form.areaId).toBeNull();
-    expect(result.current.areaError).toBe(PIN_OUTSIDE_COVERAGE);
+    expect('setPin' in result.current).toBe(false);
+    expect('location' in result.current.form).toBe(false);
   });
 });
 

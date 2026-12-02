@@ -3,7 +3,6 @@ import { useAppStore } from '@/app/state';
 import { Button, Dialog, Field, OpenDecision, Textarea } from '@/shared/components/ui';
 import { reportResult } from '@/shared/components/toast';
 import { GovernorateSelect } from './GovernorateSelect';
-import { CitySelect } from './CitySelect';
 
 const EXAMPLE = 'خلدا\nخلدا / الحي الشرقي\nتلاع العلي';
 
@@ -14,7 +13,6 @@ const EXAMPLE = 'خلدا\nخلدا / الحي الشرقي\nتلاع العلي
 export function AreaImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const importAreas = useAppStore((s) => s.importAreas);
   const [governorateId, setGovernorateId] = useState('');
-  const [cityId, setCityId] = useState('');
   const [lines, setLines] = useState('');
   const count = lines.split('\n').filter((l) => l.trim()).length;
 
@@ -23,7 +21,7 @@ export function AreaImportDialog({ open, onClose }: { open: boolean; onClose: ()
     onClose();
   };
   const submit = () => {
-    const result = importAreas({ governorateId, cityId, lines });
+    const result = importAreas({ governorateId, lines });
     if (reportResult(result, result.ok ? `أُضيف ${result.value.created}، وتُخطّي ${result.value.skipped} موجود مسبقاً` : undefined)) close();
   };
 
@@ -31,24 +29,19 @@ export function AreaImportDialog({ open, onClose }: { open: boolean; onClose: ()
     <Dialog
       open={open}
       onClose={close}
-      title="استيراد مناطق وأقسام"
-      description="سطر لكل منطقة، أو «منطقة / قسم» لإضافة قسم تحتها."
+      title="استيراد مناطق وتقسيمات"
+      description="سطر لكل منطقة، أو «منطقة / تقسيم» لإضافة تقسيم تحتها."
       footer={
         <>
           <Button variant="outline" onClick={close}>إلغاء</Button>
-          <Button onClick={submit} disabled={!cityId || count === 0}>استيراد ({count})</Button>
+          <Button onClick={submit} disabled={!governorateId || count === 0}>استيراد ({count})</Button>
         </>
       }
     >
       <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="المحافظة" required htmlFor="import-gov">
-            <GovernorateSelect id="import-gov" value={governorateId} onChange={(e) => { setGovernorateId(e.target.value); setCityId(''); }} />
-          </Field>
-          <Field label="المدينة" required htmlFor="import-city">
-            <CitySelect id="import-city" governorateId={governorateId} value={cityId} onChange={(e) => setCityId(e.target.value)} />
-          </Field>
-        </div>
+        <Field label="المحافظة" required htmlFor="import-gov">
+          <GovernorateSelect id="import-gov" value={governorateId} onChange={(e) => setGovernorateId(e.target.value)} />
+        </Field>
         <Field label="القائمة" required hint="الأسماء الموجودة تُتخطّى تلقائياً ولا تتكرر.">
           <Textarea className="min-h-[160px]" value={lines} onChange={(e) => setLines(e.target.value)} placeholder={EXAMPLE} />
         </Field>

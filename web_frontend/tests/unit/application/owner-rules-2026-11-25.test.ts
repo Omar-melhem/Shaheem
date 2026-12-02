@@ -257,13 +257,11 @@ describe('9 · createOrder with «مجموع الطلب»', () => {
     expect(failureOf(state().createOrder('m-sanabel', { areaId: 'a-khalda', orderTotal: 1.5 }))).toBe(ORDER_TOTAL_ERROR);
   });
 
-  it('a pin on the edge of the chosen area is accepted; a pin outside it is refused', () => {
+  // Superseded 2026-12-02 (D-A88): no customer pin in V1 — the area alone is the destination.
+  it('a new order never stores customer coordinates', () => {
     const { state } = newStore();
-    const khalda = state().areas.find((a) => a.id === 'a-khalda')!;
-    const edge = { lat: khalda.polygon[0].lat, lng: (khalda.polygon[0].lng + khalda.polygon[1].lng) / 2 };
-    expect(state().createOrder('m-sanabel', { areaId: 'a-khalda', location: edge }).ok).toBe(true);
-    const outside = state().createOrder('m-sanabel', { areaId: 'a-khalda', location: { lat: 32.5, lng: 36.5 } });
-    expect(outside.ok === false && outside.code).toBe('pin_outside_area');
+    const id = (state().createOrder('m-sanabel', { areaId: 'a-khalda' }) as { ok: true; value: { id: string } }).value.id;
+    expect(state().orders.find((o) => o.id === id)!.destination.position).toBeUndefined();
   });
 });
 

@@ -26,7 +26,7 @@ check(S().authenticate('captain1', 'demo1234').ok, 'captain1 login');
 check(!S().authenticate('admin', 'wrong').ok, 'bad password rejected');
 
 section('Business category (FE-CR §8)');
-const base = { businessName: 'x', phone: '0790000888', cityId: 'amman', areaId: 'a-jubaiha', pickup: { lat: 32.02, lng: 35.87 }, password: 'secret1' };
+const base = { businessName: 'x', phone: '0790000888', governorateId: 'amman', areaId: 'a-jubaiha', pickup: { lat: 32.02, lng: 35.87 }, password: 'secret1' };
 check(!S().createMerchant({ ...base, category: null, username: 'nocat' }).ok, 'merchant without category rejected');
 check(!S().createMerchant({ ...base, category: 'shoes' as any, username: 'badcat' }).ok, 'category outside taxonomy rejected');
 check(S().merchants.find((m) => m.id === 'm-yasmine')!.category === null, 'legacy merchant stays uncategorised (not defaulted)');
@@ -36,11 +36,11 @@ check(!S().updateMerchant(y.id, yIn).ok, 'editing uncategorised merchant require
 check(S().updateMerchant(y.id, { ...yIn, category: 'sweets_shop' }).ok && S().merchants.find((m) => m.id === y.id)!.category === 'sweets_shop', 'Admin sets category on edit');
 
 section('Zone pricing setup (Spec §13)');
-const created = S().createMerchant({ businessName: 'مطعم الجبيهة', category: 'restaurant', phone: '0790000999', cityId: 'amman', areaId: 'a-jubaiha', pickup: { lat: 32.02, lng: 35.87 }, username: 'jubeiha', password: 'secret1' });
+const created = S().createMerchant({ businessName: 'مطعم الجبيهة', category: 'restaurant', phone: '0790000999', governorateId: 'amman', areaId: 'a-jubaiha', pickup: { lat: 32.02, lng: 35.87 }, username: 'jubeiha', password: 'secret1' });
 check(created.ok, 'Admin registers new merchant');
 const mid = created.ok ? created.value : '';
 check(merchantZoneOptions(S(), mid).length === 0, 'new merchant has no zones yet');
-check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda') }).ok, 'order blocked without zones');
+check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda' }).ok, 'order blocked without zones');
 check(S().setMerchantAreaPrice(mid, 'a-jubaiha', 1000).ok, 'add Jubeiha 1.00');
 check(S().setMerchantAreaPrice(mid, 'a-tla', 1500).ok, "add Tla' Al-Ali 1.50");
 check(S().setMerchantAreaPrice(mid, 'a-khalda', 2000).ok, 'add Khalda 2.00');
@@ -52,42 +52,38 @@ check(S().prices.filter((p) => p.merchantId === mid && p.areaId === 'a-khalda').
 check(merchantZoneOptions(S(), mid).length === 3, 'merchant selector shows 3 zones');
 check(S().authenticate('jubeiha', 'secret1').ok, 'new merchant can log in');
 
-section('Order creation from the customer pin');
-const o1 = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda'), expectedFee: 2000 });
-check(o1.ok, 'order to Khalda from pin');
+section('Order creation: required area, no customer pin (D-A88)');
+const o1 = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', expectedFee: 2000 });
+check(o1.ok, 'order to Khalda by area');
 const order1 = S().orders.find((o) => o1.ok && o.id === o1.value.id)!;
 check(order1.deliveryPrice === 2000 && order1.areaName === 'خلدا', 'order stores JOD 2.00');
 check(!!order1.pricingSnapshotAt, 'pricing snapshot timestamp');
 check(order1.customerName === undefined, 'a blank optional customer name is stored as absent, never a placeholder (owner 2026-12-02)');
-check(order1.destination.position?.lat === at('a-khalda').lat && !order1.destination.approximate, 'order stores the exact customer pin');
-check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: 31.5, lng: 36.5 } }).ok, 'pin outside every zone rejected');
-check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: NaN, lng: 0 } }).ok, 'missing/invalid pin rejected');
-const named = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-tla', location: at('a-tla'), placeName: 'سيتي مول' });
-check(named.ok && S().orders.find((o) => o.id === named.value.id)!.destination.label.includes('سيتي مول'), 'searched place name kept on the order');
+check(order1.destination.position === undefined, 'no customer coordinates are stored on a new order');
 
 section('Fee lock and re-confirmation');
 check(S().setMerchantAreaPrice(mid, 'a-khalda', 2500).ok, 'Admin changes Khalda to 2.50');
-const stale = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda'), expectedFee: 2000 });
+const stale = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', expectedFee: 2000 });
 check(!stale.ok && stale.code === 'fee_changed' && stale.currentFee === 2500, 'stale displayed fee → fee_changed with new fee');
-const o2 = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda'), expectedFee: 2500 });
+const o2 = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', expectedFee: 2500 });
 check(o2.ok && S().orders.find((o) => o.id === o2.value.id)!.deliveryPrice === 2500, 'second order uses 2.50');
 check(S().orders.find((o) => o.id === order1.id)!.deliveryPrice === 2000, 'first order still 2.00');
 
 section('Request validation');
-check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-abdoun', location: at('a-abdoun') }).ok, 'zone not enabled for merchant rejected');
-check(S().createOrder(mid, { customerPhone: '', areaId: 'a-khalda', location: at('a-khalda') }).ok, 'customer phone is optional (owner decision 2026-11-15)');
+check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-abdoun' }).ok, 'zone not enabled for merchant rejected');
+check(S().createOrder(mid, { customerPhone: '', areaId: 'a-khalda' }).ok, 'customer phone is optional (owner decision 2026-11-15)');
 const noGoods = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda' });
 check(noGoods.ok && S().orders.find((x) => x.id === noGoods.value.id)!.mealValue === undefined, 'a blank «مجموع الطلب» is stored as absent, never 0');
 S().setMerchantAreaPriceStatus(mid, 'a-tla', false);
 check(!merchantZoneOptions(S(), mid).some((z) => z.area.id === 'a-tla'), 'disabled zone hidden from merchant');
 S().setServiceAreaStatus('a-jubaiha', false);
-check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-jubaiha', location: at('a-jubaiha') }).ok, 'central zone deactivated → rejected');
+check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-jubaiha' }).ok, 'central zone deactivated → rejected');
 S().setServiceAreaStatus('a-jubaiha', true);
 
 section('Zones');
-check(!S().createZone({ governorateId: 'amman', cityId: 'amman', name: 'خلدا', aliases: [] }).ok, 'duplicate zone name rejected');
-check(!S().createZone({ governorateId: 'amman', cityId: 'amman', name: 'منطقة', aliases: ['Khalda'] }).ok, 'duplicate via alias rejected');
-check(S().createZone({ governorateId: 'amman', cityId: 'amman', name: 'ضاحية الرشيد', aliases: ['Rashid'] }).ok, 'new central zone');
+check(!S().createZone({ governorateId: 'amman', name: 'خلدا', aliases: [] }).ok, 'duplicate zone name rejected');
+check(!S().createZone({ governorateId: 'amman', name: 'منطقة', aliases: ['Khalda'] }).ok, 'duplicate via alias rejected');
+check(S().createZone({ governorateId: 'amman', name: 'ضاحية الرشيد', aliases: ['Rashid'] }).ok, 'new central zone');
 
 section('Dispatch, delivery and wallet');
 const o = S().orders.find((x) => o2.ok && x.id === o2.value.id)!;
@@ -101,7 +97,7 @@ check(captainEligibility(S(), S().captains.find((c) => c.id === 'c-yazan')!).rea
 
 section('Dispatch rounds: 5 km → 10 km → 10 km, 60 s each, then Admin queue (owner 2026-11-25)');
 const newOrder = () => {
-  const r = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda') });
+  const r = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda' });
   return r.ok ? r.value.id : '';
 };
 const orderById = (id: string) => S().orders.find((x) => x.id === id)!;
@@ -151,16 +147,16 @@ section('Phone numbers: exactly 10 digits (FU-1.2 §1.3)');
 check(isValidPhone('0791234567') && !isValidPhone('079123456') && !isValidPhone('07912345678'), '10 digits only');
 check(normalizePhone('079 123-4567') === '0791234567' && normalizePhone('٠٧٩١٢٣٤٥٦٧') === '0791234567', 'separators dropped, Arabic digits converted, leading zero kept');
 check(isValidOptionalPhone('') && !isValidOptionalPhone('123'), 'optional phone: blank valid, short invalid');
-check(!S().createOrder(mid, { customerPhone: '079111111', areaId: 'a-khalda', location: at('a-khalda') }).ok, '9-digit customer phone rejected');
-const spaced = S().createOrder(mid, { customerPhone: '079 111 1111', areaId: 'a-khalda', location: at('a-khalda') });
+check(!S().createOrder(mid, { customerPhone: '079111111', areaId: 'a-khalda' }).ok, '9-digit customer phone rejected');
+const spaced = S().createOrder(mid, { customerPhone: '079 111 1111', areaId: 'a-khalda' });
 check(spaced.ok && orderById(spaced.value.id).customerPhone === '0791111111', 'customer phone stored normalised');
 check(!S().createMerchant({ ...base, category: 'sweets_shop', phone: '079000088', username: 'shortphone' }).ok, 'merchant 9-digit phone rejected');
 check(!S().createCaptain({ fullName: 'ك', phone: '07900001234', username: 'longphone', password: 'secret1' }).ok, 'captain 11-digit phone rejected');
 check(S().setMerchantAreaPrice(mid, 'a-tla', 1750).ok, 'prices are not phone-validated');
 
 section('Governorates and delivery routes (FU-1.2 §7)');
-check(!S().createZone({ governorateId: '', cityId: '', name: 'بلا محافظة', aliases: [] }).ok, 'zone requires a governorate');
-const irbid = S().createZone({ governorateId: 'irbid', cityId: 'irbid', name: 'الحصن', aliases: [] });
+check(!S().createZone({ governorateId: '', name: 'بلا محافظة', aliases: [] }).ok, 'zone requires a governorate');
+const irbid = S().createZone({ governorateId: 'irbid', name: 'الحصن', aliases: [] });
 const pricesBefore = JSON.stringify(S().prices);
 const route = S().createRoute({ governorateId: 'amman', originAreaId: 'a-khalda', destinationAreaId: 'a-tla' });
 check(route.ok && S().routes.length === 1, 'origin → destination route saved');
@@ -170,11 +166,11 @@ check(irbid.ok && !S().createRoute({ governorateId: 'amman', originAreaId: 'a-kh
 check(!S().createRoute({ governorateId: 'amman', originAreaId: '', destinationAreaId: 'a-tla' }).ok, 'missing origin rejected');
 check(JSON.stringify(S().prices) === pricesBefore, 'routes do not change Merchant prices');
 
-section('Merchant City → Area → pin (CR v1.3 §3)');
+section('Merchant Governorate → Area → pickup point (D-A94, no City)');
 const loc = { ...base, category: 'online_company' as const, phone: '0790000777' };
-check(!S().createMerchant({ ...loc, cityId: null, username: 'nocity' }).ok, 'City required for a new merchant');
+check(!S().createMerchant({ ...loc, governorateId: 'irbid', username: 'wronggov' }).ok, 'the Area must belong to the chosen Governorate');
 check(!S().createMerchant({ ...loc, areaId: null, username: 'noarea' }).ok, 'Area required for a new merchant');
-check(!S().createMerchant({ ...loc, cityId: 'irbid', username: 'wrongcity' }).ok, 'Area from another City rejected');
+check(!S().createMerchant({ ...loc, governorateId: 'irbid', username: 'wrongcity' }).ok, 'Area from another City rejected');
 const outside = S().createMerchant({ ...loc, pickup: { lat: 31.95, lng: 35.88 }, username: 'outside' });
 check(outside.ok && S().merchants.find((m) => m.id === outside.value)!.areaId === 'a-jubaiha', 'a merchant may be registered outside the Area boundary; the Area is never reassigned (owner 2026-11-25)');
 check(!S().createMerchant({ ...loc, pickup: { lat: 0, lng: 0 }, username: 'zero' }).ok, 'an unset (0,0) location is rejected');
@@ -215,21 +211,20 @@ check(JSON.stringify(S().orders.filter((x) => historic.some(([i]) => i === x.id)
 section('Region catalogue without boundaries (CR v1.4 §1)');
 const legacyPolygon = JSON.stringify(S().areas.find((a) => a.id === 'a-khalda')!.polygon);
 check(S().updateZone('a-khalda', { notes: 'ملاحظة' }).ok && JSON.stringify(S().areas.find((a) => a.id === 'a-khalda')!.polygon) === legacyPolygon, 'editing an area keeps its legacy boundary untouched');
-const plain = S().createZone({ governorateId: 'amman', cityId: 'amman', name: 'منطقة بالاسم فقط', aliases: [] });
+const plain = S().createZone({ governorateId: 'amman', name: 'منطقة بالاسم فقط', aliases: [] });
 check(plain.ok && S().areas.find((a) => a.id === plain.value)!.polygon.length === 0, 'an area is created by name, with no coordinates');
 
 section('Orders: destination and optional fields (CR v1.3 §8, v1.4 §4)');
-const nameless = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda') });
+const nameless = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda' });
 const namelessOrder = S().orders.find((x) => nameless.ok && x.id === nameless.value.id)!;
 check(nameless.ok && namelessOrder.customerPhone === PHONE && namelessOrder.mealValue === undefined, 'customer name and goods value absent; required phone retained');
-check(!!namelessOrder.destination.position && !namelessOrder.destination.approximate && namelessOrder.destination.label !== '', 'exact pin and a label stored without a typed description');
+check(namelessOrder.destination.position === undefined && namelessOrder.destination.label !== '', 'area label stored; no customer coordinates and no typed description');
 check(S().orders.some((x) => x.mealValue !== undefined), 'older orders keep their recorded goods value (read-only)');
-check(!S().createOrder(mid, { customerPhone: '123', areaId: 'a-khalda', location: at('a-khalda') }).ok, 'a supplied phone must still be 10 digits');
+check(!S().createOrder(mid, { customerPhone: '123', areaId: 'a-khalda' }).ok, 'a supplied phone must still be 10 digits');
 
-section('Orders: required area, optional exact pin');
+section('Orders: required area, no customer pin (D-A88)');
 const ordersBefore = S().orders.length;
 check(!S().createOrder(mid, {} as never).ok && !S().createOrder(mid, { customerPhone: PHONE, areaId: '' }).ok, 'no area → rejected even with a valid value');
-check(!S().createOrder(mid, { location: at('a-khalda') } as never).ok, 'a pin alone does not replace the required area');
 check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'خلدا' }).ok, 'typed area name is not an area ID');
 check(S().orders.length === ordersBefore, 'rejected requests create no order');
 
@@ -239,28 +234,15 @@ const areaOnlyOrder = S().orders.find((x) => areaOnlyResult.ok && x.id === areaO
 check(areaOnlyResult.ok && areaOnlyOrder.areaId === 'a-khalda' && areaOnlyOrder.deliveryPrice === (zoneFee.kind === 'ok' ? zoneFee.price : -1), 'area-only order created with the merchant + area fee');
 check(areaOnlyOrder.destination.position === undefined && !areaOnlyOrder.destination.approximate && isAreaOnly(areaOnlyOrder.destination), 'area-only order stores no coordinates (no centroid, no 0,0)');
 check(areaOnlyOrder.destination.label.includes(areaOnlyOrder.areaName), 'area-only label names the area');
-const placeIgnored = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', placeName: 'مكان وهمي' });
-check(placeIgnored.ok && !S().orders.find((x) => x.id === placeIgnored.value.id)!.destination.label.includes('مكان وهمي'), 'a place name without a pin is not presented as a location');
-
-const withPin = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-khalda') });
-const withPinOrder = S().orders.find((x) => withPin.ok && x.id === withPin.value.id)!;
-check(withPin.ok && withPinOrder.areaId === 'a-khalda' && !isAreaOnly(withPinOrder.destination) && withPinOrder.destination.position?.lat === at('a-khalda').lat, 'area + pin stores both');
-const mismatch = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: at('a-tla') });
-check(!mismatch.ok && mismatch.code === 'pin_outside_area', "pin in another area is rejected, it never switches the area or the fee");
-check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: 0, lng: 0 } }).ok, 'fictitious 0,0 pin rejected');
-check(withPinOrder.deliveryPrice === areaOnlyOrder.deliveryPrice, 'adding a pin does not change the fee');
-
-const areaBeforeEdit = S().areas.find((a) => a.id === 'a-khalda')!;
-check(destinationPinError(areaBeforeEdit, at('a-khalda')) === null && destinationPinError(areaBeforeEdit, at('a-tla')) !== null, 'pin check follows the selected area');
-check(destinationPinError({ ...areaBeforeEdit, polygon: [] }, at('a-khalda')) === AREA_HAS_NO_BOUNDARY, 'an area with no boundary cannot verify a pin, so it is refused (never the whole city)');
-const noBoundaryArea = S().createZone({ governorateId: areaBeforeEdit.governorateId, cityId: areaBeforeEdit.cityId, name: 'منطقة بلا حدود', aliases: [], polygon: [] } as never);
-check(noBoundaryArea.ok, 'area without a boundary can be configured');
+// D-A88: a stray location/place field from an old client is ignored, never stored as customer GPS.
+const stray = S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-khalda', location: { lat: 31.99, lng: 35.83 }, placeName: 'مكان' } as never);
+check(stray.ok && S().orders.find((x) => x.id === stray.value.id)!.destination.position === undefined, 'no customer coordinates are accepted on a new order');
+const noBoundaryArea = S().createZone({ governorateId: 'amman', name: 'منطقة بلا حدود', aliases: [] });
+check(noBoundaryArea.ok, 'an area needs no boundary/polygon');
 if (noBoundaryArea.ok) {
   check(S().setMerchantAreaPrice(mid, noBoundaryArea.value, 1200).ok && S().setMerchantCoverage(mid, [noBoundaryArea.value], true).ok, 'covered and priced area without a boundary');
   const noBoundary = S().createOrder(mid, { customerPhone: PHONE, areaId: noBoundaryArea.value });
-  check(noBoundary.ok && S().orders.find((x) => x.id === noBoundary.value.id)!.deliveryPrice === 1200, 'area without a boundary can still be ordered area-only');
-  const unverified = S().createOrder(mid, { customerPhone: PHONE, areaId: noBoundaryArea.value, location: at('a-khalda') });
-  check(!unverified.ok && unverified.code === 'pin_outside_area', 'a pin on an area without a boundary is refused; the order goes area-only');
+  check(noBoundary.ok && S().orders.find((x) => x.id === noBoundary.value.id)!.deliveryPrice === 1200, 'an area without a boundary can be ordered (no polygon requirement)');
 }
 check(!S().createOrder(mid, { customerPhone: PHONE, areaId: 'a-abdoun' }).ok && resolveZoneFee(S(), mid, 'a-abdoun').kind === 'not_covered', 'not covered → blocked');
 S().setMerchantCoverage(mid, ['a-abdoun'], true);
@@ -298,24 +280,24 @@ const debits = S().walletTx.filter((t) => t.type === 'commission_debit' && t.ord
 check(charged.commissionBp === 2000 && debits.length === 1 && debits[0].amount === -commissionFils(charged.deliveryPrice, 2000), 'the order delivered above has exactly one 20% debit of its fee snapshot');
 
 section('Sub-areas (CR v1.4 §1.2)');
-const parentRes = S().createZone({ governorateId: 'amman', cityId: 'amman', name: 'ضاحية الاختبار', aliases: [] });
+const parentRes = S().createZone({ governorateId: 'amman', name: 'ضاحية الاختبار', aliases: [] });
 const parentId = parentRes.ok ? parentRes.value : '';
-const sec1 = S().createZone({ governorateId: '', cityId: '', parentId, name: 'الحي الشرقي', aliases: [] });
-const sec2 = S().createZone({ governorateId: '', cityId: '', parentId, name: 'الحي الغربي', aliases: [] });
+const sec1 = S().createZone({ governorateId: '', parentId, name: 'الحي الشرقي', aliases: [] });
+const sec2 = S().createZone({ governorateId: '', parentId, name: 'الحي الغربي', aliases: [] });
 const sec1Area = S().areas.find((a) => sec1.ok && a.id === sec1.value)!;
-check(sec1.ok && sec2.ok && sec1Area.parentId === parentId && sec1Area.cityId === 'amman', 'an area holds several sections that inherit its city');
-check(!S().createZone({ governorateId: '', cityId: '', parentId, name: 'الحي الشرقي', aliases: [] }).ok, 'duplicate section in the same area rejected');
-check(S().createZone({ governorateId: '', cityId: '', parentId: 'a-khalda', name: 'الحي الشرقي', aliases: [] }).ok, 'same section name under another area is allowed');
-check(!S().createZone({ governorateId: '', cityId: '', parentId: sec1Area.id, name: 'فرعي', aliases: [] }).ok, 'no section inside a section');
+check(sec1.ok && sec2.ok && sec1Area.parentId === parentId && sec1Area.governorateId === 'amman', 'an area holds several subdivisions that inherit its governorate');
+check(!S().createZone({ governorateId: '', parentId, name: 'الحي الشرقي', aliases: [] }).ok, 'duplicate section in the same area rejected');
+check(S().createZone({ governorateId: '', parentId: 'a-khalda', name: 'الحي الشرقي', aliases: [] }).ok, 'same section name under another area is allowed');
+check(!S().createZone({ governorateId: '', parentId: sec1Area.id, name: 'فرعي', aliases: [] }).ok, 'no section inside a section');
 check(areaLabel(sec1Area, S().areas) === 'ضاحية الاختبار › الحي الشرقي', 'sections are named with their parent');
 check(S().setMerchantAreaPrice(mid, sec1Area.id, 1300).ok && S().setMerchantCoverage(mid, [sec1Area.id], true).ok && resolveZoneFee(S(), mid, sec1Area.id).kind === 'ok', 'a section is its own priced destination');
 check(resolveZoneFee(S(), mid, parentId).kind !== 'ok', 'no price is inherited from section to parent or back');
 S().setServiceAreaStatus(parentId, false);
 check(!isDestinationActive(S().areas.find((a) => a.id === sec1Area.id)!, S().areas) && resolveZoneFee(S(), mid, sec1Area.id).kind === 'zone_unavailable', 'stopping an area stops its sections');
 S().setServiceAreaStatus(parentId, true);
-const imported = S().importAreas({ governorateId: 'amman', cityId: 'amman', lines: 'ضاحية الاختبار / الحي الشمالي\nحي مستورد\nحي مستورد' });
+const imported = S().importAreas({ governorateId: 'amman', lines: 'ضاحية الاختبار / الحي الشمالي\nحي مستورد\nحي مستورد' });
 check(imported.ok && imported.value.created === 2 && imported.value.skipped === 2, 'import creates new names and skips existing ones');
-check(!S().importAreas({ governorateId: 'amman', cityId: 'irbid', lines: 'x' }).ok, 'import needs a city of the governorate');
+check(!S().importAreas({ governorateId: '', lines: 'x' }).ok, 'import needs a governorate (no City is asked for)');
 
 section('Merchant coverage (CR v1.4 §2)');
 const covTarget = S().createMerchant({ ...base, category: 'online_page', phone: '0790000555', username: 'covtarget' });
@@ -327,7 +309,7 @@ check(S().setMerchantCoverage(cid, activeIds, true).ok && S().coverage.filter((c
 S().setServiceAreaStatus('a-abdoun', false);
 check(!S().setMerchantCoverage(cid, ['a-abdoun'], true).ok, 'a stopped destination cannot be newly enabled');
 S().setServiceAreaStatus('a-abdoun', true);
-const later = S().createZone({ governorateId: 'amman', cityId: 'amman', name: 'منطقة جديدة لاحقاً', aliases: [] });
+const later = S().createZone({ governorateId: 'amman', name: 'منطقة جديدة لاحقاً', aliases: [] });
 check(later.ok && !S().coverage.some((c) => c.merchantId === cid && c.areaId === later.value), 'areas added later are not auto-covered');
 check(S().setMerchantCoverage(cid, activeIds, false).ok && S().coverage.every((c) => c.merchantId !== cid), 'clear all removes coverage only');
 

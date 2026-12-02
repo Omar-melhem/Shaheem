@@ -11,10 +11,10 @@ import { reportResult } from '@/shared/components/toast';
 import { BusinessCategorySelect } from '@/features/merchants/BusinessCategorySelect';
 import { MerchantLocationFields } from './MerchantLocationFields';
 
-type FormState = Omit<MerchantInput, 'pickup'> & { pickup: LatLng | null };
-const EMPTY: FormState = { businessName: '', category: null, phone: '', cityId: null, areaId: null, pickup: null, username: '', password: '' };
+type FormState = Omit<MerchantInput, 'pickup' | 'governorateId'> & { governorateId: string | null; pickup: LatLng | null };
+const EMPTY: FormState = { businessName: '', category: null, phone: '', governorateId: null, areaId: null, pickup: null, username: '', password: '' };
 
-/** Add / edit a Merchant. The pickup comes from City → Area → pin; there is no typed address. */
+/** Add / edit a Merchant. The pickup comes from Governorate → Area → map point; there is no typed address. */
 export function MerchantFormDialog({ merchant, onClose }: { merchant: Merchant | 'new' | null; onClose: () => void }) {
   const createMerchant = useAppStore((s) => s.createMerchant);
   const updateMerchant = useAppStore((s) => s.updateMerchant);
@@ -34,8 +34,9 @@ export function MerchantFormDialog({ merchant, onClose }: { merchant: Merchant |
   useEffect(() => {
     if (merchant === 'new') setForm(EMPTY);
     else if (merchant) {
-      const { id: _id, createdAt: _c, status: _s, address: _a, ...rest } = merchant;
-      setForm(rest);
+      // Legacy cityId is not edited; the governorate is read from the stored Area.
+      const { id: _id, createdAt: _c, status: _s, address: _a, cityId: _city, ...rest } = merchant;
+      setForm({ ...rest, governorateId: areas.find((a) => a.id === merchant.areaId)?.governorateId ?? null });
     }
     setErrors({});
   }, [merchant]);
@@ -48,7 +49,7 @@ export function MerchantFormDialog({ merchant, onClose }: { merchant: Merchant |
     if (!form.category) e.category = 'اختر فئة النشاط التجاري';
     if (!form.phone.trim()) e.phone = 'رقم الهاتف مطلوب';
     else if (!isValidPhone(form.phone)) e.phone = PHONE_ERROR;
-    const location = { cityId: form.cityId, areaId: form.areaId, pickup: form.pickup as LatLng };
+    const location = { governorateId: form.governorateId, areaId: form.areaId, pickup: form.pickup as LatLng };
     if (!isUnchangedLegacyLocation(existing, location)) {
       const locationError = pickupLocationError(areas, location);
       if (locationError) e.location = locationError;
@@ -112,7 +113,7 @@ export function MerchantFormDialog({ merchant, onClose }: { merchant: Merchant |
           </FormRow>
         </FormSection>
         <MerchantLocationFields
-          value={{ cityId: form.cityId, areaId: form.areaId, pickup: form.pickup }}
+          value={{ governorateId: form.governorateId, areaId: form.areaId, pickup: form.pickup }}
           existing={existing}
           error={errors.location}
           onChange={(patch) => { setForm((f) => ({ ...f, ...patch })); setErrors((er) => ({ ...er, location: '' })); }}

@@ -1,9 +1,10 @@
 import type { ID, ServiceArea } from './types';
-import { cityName } from './cities';
+import { governorateName } from './governorates';
 
-// Data-driven region catalogue (CR v1.4 §1): Governorate → City → Area → optional Sub-areas.
-// A sub-area is a ServiceArea whose `parentId` points at a top-level area; one level only.
-// Each area and sub-area is its own destination with its own explicit price (no inheritance).
+// Data-driven region catalogue (owner decision 2026-12-02, D-A94): Governorate → Area → Subdivision.
+// There is no City layer. A subdivision is a ServiceArea whose `parentId` points at a top-level area
+// of the same governorate; one level only. Each area and subdivision is its own destination with its
+// own explicit coverage and price (no inheritance). Legacy `cityId` values stay on old records.
 
 export const isSubArea = (a: ServiceArea) => !!a.parentId;
 
@@ -12,7 +13,7 @@ export const childrenOf = (areas: ServiceArea[], parentId: ID) =>
 
 export const topLevelAreas = (areas: ServiceArea[]) => areas.filter((a) => !a.parentId);
 
-/** A destination is orderable only if it and (for a sub-area) its parent are active. */
+/** A destination is orderable only if it and (for a subdivision) its parent are active. */
 export function isDestinationActive(area: ServiceArea, areas: ServiceArea[]): boolean {
   if (area.status !== 'active') return false;
   if (!area.parentId) return true;
@@ -25,5 +26,5 @@ export function areaLabel(area: ServiceArea, areas: ServiceArea[]): string {
   return parent ? `${parent.name} › ${area.name}` : area.name;
 }
 
-/** Full path including the city, for printed lists and Admin tables. */
-export const areaFullPath = (area: ServiceArea, areas: ServiceArea[]) => `${cityName(area.cityId)} › ${areaLabel(area, areas)}`;
+/** Full path including the governorate, for printed lists and Admin tables. */
+export const areaFullPath = (area: ServiceArea, areas: ServiceArea[]) => `${governorateName(area.governorateId)} › ${areaLabel(area, areas)}`;

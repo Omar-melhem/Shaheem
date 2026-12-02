@@ -3,25 +3,26 @@ import { Info, MapPin } from 'lucide-react';
 import { useAppStore } from '@/app/state';
 import { pickupLocationError, isUnchangedLegacyLocation } from '@/application/merchantLocation';
 import type { LatLng, Merchant } from '@/domain/types';
-import { cityName } from '@/domain/cities';
+import { governorateName } from '@/domain/governorates';
 import { polygonCentroid } from '@/domain/geo';
 import { Field, FormRow, FormSection } from '@/shared/components/ui';
 import { LocationSearchField } from '@/features/merchant/location/LocationSearchField';
 import { LocationPicker } from '../LocationPicker';
 import { AreaSelect } from '../service-areas/AreaSelect';
-import { CitySelect } from '../service-areas/CitySelect';
+import { GovernorateSelect } from '../service-areas/GovernorateSelect';
 
 export interface PickupValue {
-  cityId: string | null;
+  governorateId: string | null;
   areaId: string | null;
   pickup: LatLng | null;
 }
 
 /**
- * City → Area → pickup location (owner, 2026-11-25): the location is chosen by tapping the map or by
- * picking a search result (shop name, area or address, anywhere — not limited to Amman or to priced
- * zones). No draggable pin. Changing City clears the Area and location; the Area is never derived
- * from the coordinate.
+ * Governorate → Area (or Subdivision) → pickup point (owner decisions 2026-11-25 and 2026-12-02,
+ * D-A94; no City layer). This is the **Merchant pickup point** the Captain drives to — not a customer
+ * location. It is chosen by tapping the map or picking a search result (shop name, area or address,
+ * anywhere valid — never limited by delivery zones, boundaries or priced areas). No draggable pin.
+ * Changing the Governorate clears the Area and point; the Area is never derived from the coordinate.
  */
 export function MerchantLocationFields({ value, existing, error, onChange }: { value: PickupValue; existing?: Merchant; error?: string; onChange: (patch: Partial<PickupValue>) => void }) {
   const areas = useAppStore((s) => s.areas);
@@ -38,22 +39,22 @@ export function MerchantLocationFields({ value, existing, error, onChange }: { v
     <FormSection title="موقع المتجر / الاستلام">
       {legacy && (
         <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> سجل قديم بعنوان نصي: «{existing.address}». يبقى كما هو إلى أن تختار المدينة والمنطقة.
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> سجل قديم بعنوان نصي: «{existing.address}». يبقى كما هو إلى أن تختار المحافظة والمنطقة.
         </p>
       )}
       <FormRow>
-        <Field label="المدينة" required={!legacy} htmlFor="merchant-city">
-          <CitySelect
-            id="merchant-city"
-            value={value.cityId ?? ''}
-            onChange={(e) => { setFocus(null); setPlaceName(null); onChange({ cityId: e.target.value || null, areaId: null, pickup: null }); }}
+        <Field label="المحافظة" required={!legacy} htmlFor="merchant-governorate">
+          <GovernorateSelect
+            id="merchant-governorate"
+            value={value.governorateId ?? ''}
+            onChange={(e) => { setFocus(null); setPlaceName(null); onChange({ governorateId: e.target.value || null, areaId: null, pickup: null }); }}
           />
         </Field>
         <Field label="المنطقة" required={!legacy} htmlFor="merchant-area">
           <AreaSelect
             id="merchant-area"
             areas={areas}
-            scope={{ by: 'city', id: value.cityId ?? '' }}
+            scope={{ by: 'governorate', id: value.governorateId ?? '' }}
             placeholder="اختر المنطقة"
             value={value.areaId ?? ''}
             onChange={(e) => {
@@ -81,7 +82,7 @@ export function MerchantLocationFields({ value, existing, error, onChange }: { v
           {value.pickup && (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-cream px-3 py-2 text-sm" aria-live="polite">
               <MapPin className="h-4 w-4 shrink-0 text-primary" aria-hidden />
-              <span>الموقع المحدد: <b>{placeName ?? (area ? `${area.name}، ${cityName(value.cityId)}` : 'نقطة على الخريطة')}</b></span>
+              <span>الموقع المحدد: <b>{placeName ?? (area ? `${area.name}، ${governorateName(area.governorateId)}` : 'نقطة على الخريطة')}</b></span>
               <span dir="ltr" className="text-xs text-ink-muted">{value.pickup.lat.toFixed(5)}, {value.pickup.lng.toFixed(5)}</span>
             </p>
           )}

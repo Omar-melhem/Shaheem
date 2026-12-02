@@ -47,12 +47,12 @@ describe('merchant pickup location (City → Area → pin)', () => {
   const plain = makeArea({ id: 'a-plain', name: 'النخيل' });
   const legacy = makeArea({ id: 'a-legacy', name: 'خلدا', polygon: SQUARE });
   const areas = [plain, legacy];
-  const input = (over = {}) => ({ cityId: 'amman', areaId: 'a-legacy', pickup: { lat: 31.95, lng: 35.9 }, ...over });
+  const input = (over = {}) => ({ governorateId: 'amman', areaId: 'a-legacy', pickup: { lat: 31.95, lng: 35.9 }, ...over });
 
   it.each([
-    [{ cityId: 'nowhere' }, 'اختر المدينة'],
-    [{ areaId: 'a-nowhere' }, 'اختر منطقة تابعة للمدينة المختارة'],
-    [{ cityId: 'irbid' }, 'اختر منطقة تابعة للمدينة المختارة'],
+    [{ governorateId: null }, 'اختر المحافظة'],
+    [{ areaId: 'a-nowhere' }, 'اختر منطقة تابعة للمحافظة المختارة'],
+    [{ governorateId: 'irbid' }, 'اختر منطقة تابعة للمحافظة المختارة'],
     [{ pickup: { lat: 99, lng: 0 } }, PICKUP_REQUIRED],
     [{ pickup: { lat: 0, lng: 0 } }, PICKUP_REQUIRED],
   ])('rejects %j', (over, message) => {
@@ -67,16 +67,16 @@ describe('merchant pickup location (City → Area → pin)', () => {
   });
 
   it('a legacy text-address merchant is unchanged only when nothing moved', () => {
-    const m = { areaId: null, cityId: null, pickup: { lat: 1, lng: 2 } } as unknown as Merchant;
-    expect(isUnchangedLegacyLocation(m, { cityId: null, areaId: null, pickup: { lat: 1, lng: 2 } })).toBe(true);
-    expect(isUnchangedLegacyLocation(m, { cityId: null, areaId: null, pickup: { lat: 1, lng: 3 } })).toBe(false);
-    expect(isUnchangedLegacyLocation(undefined, { cityId: null, areaId: null, pickup: { lat: 1, lng: 2 } })).toBe(false);
+    const m = { areaId: null, governorateId: null, pickup: { lat: 1, lng: 2 } } as unknown as Merchant;
+    expect(isUnchangedLegacyLocation(m, { governorateId: null, areaId: null, pickup: { lat: 1, lng: 2 } })).toBe(true);
+    expect(isUnchangedLegacyLocation(m, { governorateId: null, areaId: null, pickup: { lat: 1, lng: 3 } })).toBe(false);
+    expect(isUnchangedLegacyLocation(undefined, { governorateId: null, areaId: null, pickup: { lat: 1, lng: 2 } })).toBe(false);
   });
 
   it('address label: kept when City/Area are unchanged, derived otherwise', () => {
-    const m = { areaId: 'a-plain', cityId: 'amman', address: 'نص قديم' } as unknown as Merchant;
-    expect(pickupAddressLabel(areas, m, { cityId: 'amman', areaId: 'a-plain', pickup: { lat: 0, lng: 0 } })).toBe('نص قديم');
-    expect(pickupAddressLabel(areas, m, { cityId: 'amman', areaId: 'a-legacy', pickup: { lat: 0, lng: 0 } })).toBe('خلدا، عمّان');
-    expect(pickupAddressLabel(areas, undefined, { cityId: 'amman', areaId: 'a-nowhere', pickup: { lat: 0, lng: 0 } })).toBe('، عمّان');
+    const m = { areaId: 'a-plain', governorateId: 'amman', address: 'نص قديم' } as unknown as Merchant;
+    expect(pickupAddressLabel(areas, m, { governorateId: 'amman', areaId: 'a-plain', pickup: { lat: 0, lng: 0 } })).toBe('نص قديم');
+    expect(pickupAddressLabel(areas, m, { governorateId: 'amman', areaId: 'a-legacy', pickup: { lat: 0, lng: 0 } })).toBe('خلدا، عمّان');
+    expect(pickupAddressLabel(areas, undefined, { governorateId: 'amman', areaId: 'a-nowhere', pickup: { lat: 0, lng: 0 } })).toBe('، عمّان');
   });
 });

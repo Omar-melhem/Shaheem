@@ -1,7 +1,7 @@
+import { governorateName } from '@/domain/governorates';
 import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { Loader2, MapPin, Search, Shapes } from 'lucide-react';
 import type { ServiceArea } from '@/domain/types';
-import { cityName } from '@/domain/cities';
 import type { PlaceResult } from '@/infrastructure/placeSearch';
 import { Input } from '@/shared/components/ui';
 import { cn } from '@/shared/lib/cn';
@@ -113,7 +113,7 @@ export function LocationSearchField({
                 <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-bold text-ink">{isArea ? o.area.name : o.place.name}</span>
-                  <span className="block truncate text-xs text-ink-muted">{isArea ? cityName(o.area.cityId) : o.place.context}</span>
+                  <span className="block truncate text-xs text-ink-muted">{isArea ? governorateName(o.area.governorateId) : o.place.context}</span>
                 </span>
               </li>,
             ];

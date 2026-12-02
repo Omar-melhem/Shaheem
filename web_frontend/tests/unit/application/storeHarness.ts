@@ -53,7 +53,7 @@ export const merchantInput = (over: Record<string, unknown> = {}) => ({
   businessName: 'متجر جديد',
   category: 'restaurant' as const,
   phone: '0791112233',
-  cityId: 'amman',
+  governorateId: 'amman',
   areaId: 'a-jubaiha',
   pickup: { lat: 32.02, lng: 35.86 },
   username: 'newshop',

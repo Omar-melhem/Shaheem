@@ -4,7 +4,6 @@ import { useAppStore } from '@/app/state';
 import type { ServiceArea } from '@/domain/types';
 import { childrenOf } from '@/domain/regions';
 import { governorateName } from '@/domain/governorates';
-import { cityName } from '@/domain/cities';
 import { Badge, DataTable, IconAction, RowActions, Toggle } from '@/shared/components/ui';
 import { cn } from '@/shared/lib/cn';
 
@@ -73,7 +72,7 @@ export function AreaTreeTable({
             </div>
           </div>
         </td>
-        <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-soft">{governorateName(a.governorateId)} › {cityName(a.cityId)}</td>
+        <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-soft">{governorateName(a.governorateId)}</td>
         <td className="px-4 py-3">{depth === 0 ? sectionCount : '—'}</td>
         <td className="px-4 py-3">{merchantsServing(a.id)}</td>
         <td className="px-4 py-3">{orderCount(a.id)}</td>

@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react';
-import { NO_EXACT_LOCATION } from '@/domain/destination';
 import type { Money, RequestType } from '@/domain/types';
 import { formatAmmanDateTime } from '@/domain/time';
 import { formatMoney } from '@/domain/money';
@@ -22,7 +21,6 @@ export interface ReviewDetails {
   pickupAddress: string;
   areaName: string;
   /** Place name or pin label; null for an area-only order. */
-  exactLocation: string | null;
   customerPhone?: string;
   customerName?: string;
   deliveryNotes?: string;
@@ -95,9 +93,6 @@ export function OrderReviewDialog({
               <span className="block text-xs font-normal text-ink-muted">{details.pickupAddress}</span>
             </DetailRow>
             <DetailRow label="منطقة التوصيل">{details.areaName}</DetailRow>
-            <DetailRow label="الموقع الدقيق">
-              {details.exactLocation ?? <span className="text-amber-800">{NO_EXACT_LOCATION}</span>}
-            </DetailRow>
             {details.customerName && <DetailRow label="اسم العميل">{details.customerName}</DetailRow>}
             {details.deliveryNotes && <DetailRow label="ملاحظات التوصيل">{details.deliveryNotes}</DetailRow>}
             <DetailRow label="هاتف العميل">{details.customerPhone ? <span dir="ltr">{details.customerPhone}</span> : <span className="text-ink-muted">غير مضاف</span>}</DetailRow>

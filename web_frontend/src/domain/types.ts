@@ -48,9 +48,14 @@ export interface Merchant extends DemoCredentials {
   /** null = never categorised («غير مصنّف»); a legacy code = needs reclassification («فئة سابقة»). */
   category: StoredMerchantCategory;
   phone: string;
-  /** Display label. Legacy Merchants have only this (cityId/areaId null) until Admin sets City → Area. */
+  /** Display label. Legacy Merchants have only this (areaId null) until Admin sets Governorate → Area. */
   address: string;
-  cityId: string | null;
+  /**
+   * Legacy City code from before the 2026-12-02 decision (Governorate → Area → Subdivision, no City
+   * layer). Kept unchanged on old records — never required, never edited, never used for rules.
+   */
+  cityId?: string | null;
+  /** The pickup Area (or Subdivision). Its Governorate comes from the Area. */
   areaId: ID | null;
   /** Exact pickup coordinates chosen on the map, never derived from an Area centroid. */
   pickup: LatLng;
@@ -104,9 +109,12 @@ export interface ServiceArea {
   id: ID;
   /** Governorate code from `GOVERNORATES` (domain/governorates). */
   governorateId: string;
-  /** City code from `CITIES` (domain/cities). */
-  cityId: string;
-  /** Parent area for a sub-area (قسم); null for a top-level area. One level only (CR v1.4 §1.2). */
+  /**
+   * Legacy City code from before the 2026-12-02 decision. Kept on old records so no identifier is
+   * lost; new areas have none and no rule reads it.
+   */
+  cityId?: string | null;
+  /** Parent area for a subdivision (تقسيم/قسم); null for a top-level area. One level only. */
   parentId: ID | null;
   name: string;
   aliases: string[];

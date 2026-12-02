@@ -23,7 +23,6 @@ export function makeArea(over: Partial<ServiceArea> = {}): ServiceArea {
   return {
     id: 'a-test',
     governorateId: 'amman',
-    cityId: 'amman',
     parentId: null,
     name: 'خلدا',
     aliases: [],

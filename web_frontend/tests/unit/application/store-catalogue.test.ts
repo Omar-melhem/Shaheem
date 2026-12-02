@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { failureOf, newStore, valueOf } from './storeHarness';
 
-const zone = (over: Record<string, unknown> = {}) => ({ governorateId: 'amman', cityId: 'amman', name: 'النخيل', aliases: [], ...over });
+const zone = (over: Record<string, unknown> = {}) => ({ governorateId: 'amman', name: 'النخيل', aliases: [], ...over });
 
 describe('createZone', () => {
   it.each([
     [{ parentId: 'a-nowhere' }, 'المنطقة الأم غير موجودة'],
     [{ governorateId: 'nowhere' }, 'اختر المحافظة أولاً'],
-    [{ cityId: 'irbid' }, 'اختر مدينة تابعة للمحافظة'],
     [{ name: '  ' }, 'اسم المنطقة مطلوب'],
   ])('rejects %j', (over, message) => {
     const { state } = newStore();
@@ -22,13 +21,13 @@ describe('createZone', () => {
 
   it('allows the same name in another city', () => {
     const { state } = newStore();
-    valueOf(state().createZone(zone({ governorateId: 'irbid', cityId: 'irbid', name: 'خلدا' })));
+    valueOf(state().createZone(zone({ governorateId: 'irbid', name: 'خلدا' })));
   });
 
   it('a section inherits its parent governorate and city and cannot nest', () => {
     const { state } = newStore();
-    const id = valueOf(state().createZone(zone({ parentId: 'a-khalda', name: 'الحي الشرقي', governorateId: 'irbid', cityId: 'irbid' })));
-    expect(state().areas.find((a) => a.id === id)).toMatchObject({ parentId: 'a-khalda', governorateId: 'amman', cityId: 'amman', polygon: [] });
+    const id = valueOf(state().createZone(zone({ parentId: 'a-khalda', name: 'الحي الشرقي', governorateId: 'irbid' })));
+    expect(state().areas.find((a) => a.id === id)).toMatchObject({ parentId: 'a-khalda', governorateId: 'amman', polygon: [] });
     expect(failureOf(state().createZone(zone({ parentId: id, name: 'فرعي' })))).toBe('لا يمكن إضافة قسم داخل قسم — اختر منطقة رئيسية');
     expect(failureOf(state().createZone(zone({ parentId: 'a-khalda', name: '' })))).toBe('اسم القسم مطلوب');
   });
@@ -44,18 +43,25 @@ describe('updateZone / setServiceAreaStatus', () => {
     expect(state().areas.find((a) => a.id === 'a-khalda')).toMatchObject({ name: 'خلدا الجديدة', aliases: ['Khalda'], notes: undefined });
   });
 
-  it('a section follows its parent city', () => {
+  it('a subdivision follows its parent governorate', () => {
     const { state } = newStore();
     const id = valueOf(state().createZone(zone({ parentId: 'a-khalda', name: 'قسم' })));
-    expect(failureOf(state().updateZone(id, { cityId: 'irbid', governorateId: 'irbid' }))).toBe('القسم يتبع مدينة منطقته الأم');
+    expect(failureOf(state().updateZone(id, { governorateId: 'irbid' }))).toBe('التقسيم يتبع محافظة منطقته الأم');
   });
 
-  it('an area with sections, or linked to merchants, cannot move city', () => {
+  it('an area with subdivisions, or linked to merchants, cannot move governorate', () => {
     const { state } = newStore();
     valueOf(state().createZone(zone({ parentId: 'a-khalda', name: 'قسم' })));
-    expect(failureOf(state().updateZone('a-khalda', { cityId: 'irbid', governorateId: 'irbid' }))).toBe('لا يمكن نقل منطقة لها أقسام إلى مدينة أخرى');
-    expect(failureOf(state().updateZone('a-jubaiha', { cityId: 'irbid', governorateId: 'irbid' }))).toBe('لا يمكن نقل منطقة مرتبطة بمواقع تجار إلى مدينة أخرى');
-    expect(failureOf(state().updateZone('a-uthaina', { cityId: 'irbid' }))).toBe('اختر مدينة تابعة للمحافظة');
+    expect(failureOf(state().updateZone('a-khalda', { governorateId: 'irbid' }))).toBe('لا يمكن نقل منطقة لها تقسيمات إلى محافظة أخرى');
+    expect(failureOf(state().updateZone('a-jubaiha', { governorateId: 'irbid' }))).toBe('لا يمكن نقل منطقة مرتبطة بمواقع تجار إلى محافظة أخرى');
+    // An area with no dependants may move; no City is asked for.
+    valueOf(state().updateZone('a-uthaina', { governorateId: 'irbid' }));
+  });
+
+  it('a new area needs only a governorate (no City) and names are unique per governorate + parent', () => {
+    const { state } = newStore();
+    valueOf(state().createZone(zone({ governorateId: 'irbid', name: 'خلدا' }))); // same name, other governorate: allowed
+    expect(failureOf(state().createZone(zone({ name: 'خلدا' })))).toContain('«خلدا»');
   });
 
   it('stops and restarts an area', () => {
@@ -69,15 +75,14 @@ describe('updateZone / setServiceAreaStatus', () => {
 describe('importAreas (bulk names)', () => {
   it('validates location and lines', () => {
     const { state } = newStore();
-    expect(failureOf(state().importAreas({ governorateId: 'x', cityId: 'amman', lines: 'a' }))).toBe('اختر المحافظة أولاً');
-    expect(failureOf(state().importAreas({ governorateId: 'amman', cityId: 'irbid', lines: 'a' }))).toBe('اختر مدينة تابعة للمحافظة');
-    expect(failureOf(state().importAreas({ governorateId: 'amman', cityId: 'amman', lines: ' \n ' }))).toBe('اكتب اسم منطقة واحدة على الأقل');
-    expect(failureOf(state().importAreas({ governorateId: 'amman', cityId: 'amman', lines: 'أ / ب / ج' }))).toContain('مستويان كحد أقصى');
+    expect(failureOf(state().importAreas({ governorateId: 'x', lines: 'a' }))).toBe('اختر المحافظة أولاً');
+    expect(failureOf(state().importAreas({ governorateId: 'amman', lines: ' \n ' }))).toBe('اكتب اسم منطقة واحدة على الأقل');
+    expect(failureOf(state().importAreas({ governorateId: 'amman', lines: 'أ / ب / ج' }))).toContain('مستويان كحد أقصى');
   });
 
   it('creates new areas and sections and skips existing names', () => {
     const { state } = newStore();
-    const result = valueOf(state().importAreas({ governorateId: 'amman', cityId: 'amman', lines: 'النخيل\nالنخيل / الشمالي\nخلدا\nخلدا › الغربي' }));
+    const result = valueOf(state().importAreas({ governorateId: 'amman', lines: 'النخيل\nالنخيل / الشمالي\nخلدا\nخلدا › الغربي' }));
     expect(result).toEqual({ created: 3, skipped: 3 }); // «النخيل» once, «خلدا» twice
     const nakheel = state().areas.find((a) => a.name === 'النخيل')!;
     expect(state().areas.find((a) => a.name === 'الشمالي')?.parentId).toBe(nakheel.id);
@@ -135,7 +140,7 @@ describe('delivery routes (no pricing effect)', () => {
   it('an area used by a route cannot move governorate', () => {
     const { state } = newStore();
     valueOf(state().createRoute(route({ destinationAreaId: 'a-sweifieh' }))); // no merchant is located in Sweifieh
-    expect(failureOf(state().updateZone('a-sweifieh', { governorateId: 'irbid', cityId: 'irbid' }))).toContain('مرتبطة بمسارات توصيل');
+    expect(failureOf(state().updateZone('a-sweifieh', { governorateId: 'irbid' }))).toContain('مرتبطة بمسارات توصيل');
   });
 });
 

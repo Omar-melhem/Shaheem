@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { areaFullPath, areaLabel, childrenOf, isDestinationActive, isSubArea, topLevelAreas } from '@/domain/regions';
 import { governorateName, GOVERNORATES, isGovernorateId } from '@/domain/governorates';
-import { cityName, citiesOf, CITIES, findCity, isCityInGovernorate } from '@/domain/cities';
 import { makeArea } from '../../fixtures';
 
 const khalda = makeArea({ id: 'a-khalda', name: 'خلدا' });
@@ -66,25 +65,11 @@ describe('governorates', () => {
   });
 });
 
-describe('cities', () => {
-  it('every city belongs to a known governorate', () => {
-    for (const c of CITIES) expect(isGovernorateId(c.governorateId)).toBe(true);
-  });
-
-  it('citiesOf filters by governorate (Salt is in Balqa)', () => {
-    expect(citiesOf('balqa').map((c) => c.id)).toEqual(['salt']);
-    expect(citiesOf('nowhere')).toEqual([]);
-  });
-
-  it('findCity / cityName handle missing ids', () => {
-    expect(findCity('irbid')?.name).toBe('إربد');
-    expect(findCity(null)).toBeUndefined();
-    expect(cityName(undefined)).toBe('غير محددة');
-  });
-
-  it('a city is a separate layer from its governorate', () => {
-    expect(isCityInGovernorate('salt', 'balqa')).toBe(true);
-    expect(isCityInGovernorate('salt', 'amman')).toBe(false);
-    expect(isCityInGovernorate('nowhere', 'amman')).toBe(false);
+// Owner decision 2026-12-02 (D-A94): Governorate → Area → Subdivision; there is no City layer.
+describe('geography without a City layer', () => {
+  it('the full path of an area is governorate › area (› subdivision)', () => {
+    const parent = makeArea({ id: 'p', name: 'خلدا', governorateId: 'amman' });
+    const sub = makeArea({ id: 's', name: 'الحي الشرقي', parentId: 'p', governorateId: 'amman' });
+    expect(areaFullPath(sub, [parent, sub])).toBe('عمّان › خلدا › الحي الشرقي');
   });
 });

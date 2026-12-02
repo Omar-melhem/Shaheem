@@ -29,8 +29,8 @@ describe('the live site starts with no fictional data (owner 2026-11-25)', () =>
   it('Admin can build everything from empty: area → merchant → coverage + price → captain → order', () => {
     const store = createApplicationStore(createEmptyData, memoryRepository());
     const s = () => store.getState();
-    const areaId = valueOf(s().createZone({ governorateId: 'amman', cityId: 'amman', name: 'خلدا', aliases: [] }));
-    const merchantId = valueOf(s().createMerchant({ businessName: 'متجر', category: 'restaurant', phone: '0791112233', cityId: 'amman', areaId, pickup: { lat: 31.99, lng: 35.83 }, username: 'shop1', password: 'x' }));
+    const areaId = valueOf(s().createZone({ governorateId: 'amman', name: 'خلدا', aliases: [] }));
+    const merchantId = valueOf(s().createMerchant({ businessName: 'متجر', category: 'restaurant', phone: '0791112233', governorateId: 'amman', areaId, pickup: { lat: 31.99, lng: 35.83 }, username: 'shop1', password: 'x' }));
     valueOf(s().setMerchantCoverage(merchantId, [areaId], true));
     valueOf(s().setMerchantAreaPrice(merchantId, areaId, 1_500));
     valueOf(s().createCaptain({ fullName: 'كابتن', phone: '0795556677', username: 'cap1', password: 'y' }));

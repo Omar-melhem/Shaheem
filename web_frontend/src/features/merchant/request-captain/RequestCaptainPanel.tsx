@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Lock, MapPin, Send } from 'lucide-react';
-import { PINNED_LOCATION_LABEL } from '@/domain/destination';
 import type { Merchant } from '@/domain/types';
 import { formatMoney } from '@/domain/money';
-import { Button, Card, Field, Input, PhoneField, PHONE_HINT, Textarea } from '@/shared/components/ui';
-import { CustomerLocationSection } from '../location/CustomerLocationSection';
+import { Button, Card, Field, Input, PhoneField, PHONE_HINT, Select, Textarea } from '@/shared/components/ui';
 import { OrderReviewDialog } from './OrderReviewDialog';
 import { RequestTypeSelector } from './RequestTypeSelector';
 import { ScheduleFields } from './ScheduleFields';
@@ -67,19 +65,15 @@ export function RequestCaptainPanel({ merchant }: { merchant: Merchant }) {
           <Field label="رقم هاتف العميل" optional error={errors.customerPhone} hint={PHONE_HINT}>
             <PhoneField value={form.customerPhone} onChange={(v) => set('customerPhone', v)} onBlur={request.validatePhone} aria-invalid={!!errors.customerPhone} />
           </Field>
-          <CustomerLocationSection
-            key={request.resetCount}
-            options={request.areaOptions}
-            areaId={form.areaId}
-            area={request.selectedArea}
-            areaError={request.areaError}
-            location={form.location}
-            pinError={request.pinError}
-            pinNotice={request.pinNotice}
-            pickup={merchant.pickup}
-            onSelectArea={request.selectArea}
-            onPinChange={request.setPin}
-          />
+          {/* The required delivery Area; no customer map pin in V1 (D-A88). */}
+          <Field label="منطقة التوصيل" htmlFor="delivery-area" required error={request.areaError} hint="الرسوم ثابتة لأي عنوان داخل المنطقة.">
+            <Select id="delivery-area" value={form.areaId ?? ''} onChange={(e) => request.selectArea(e.target.value || null)} aria-invalid={!!request.areaError}>
+              <option value="">اختر منطقة التوصيل</option>
+              {request.areaOptions.map((o) => (
+                <option key={o.area.id} value={o.area.id}>{o.label} — {formatMoney(o.price)}</option>
+              ))}
+            </Select>
+          </Field>
           <Field label="ملاحظات التوصيل" htmlFor="delivery-notes" optional hint="تعليمات للوصول إلى العميل، وليست تعليمات الاستلام من المتجر.">
             <Textarea id="delivery-notes" maxLength={300} value={form.deliveryNotes} onChange={(e) => set('deliveryNotes', e.target.value)} />
           </Field>
@@ -130,7 +124,6 @@ export function RequestCaptainPanel({ merchant }: { merchant: Merchant }) {
           pickupName: merchant.businessName,
           pickupAddress: merchant.address,
           areaName: areaLabel,
-          exactLocation: form.location ? form.location.placeName ?? PINNED_LOCATION_LABEL : null,
           customerPhone: form.customerPhone.trim() || undefined,
           customerName: form.customerName.trim() || undefined,
           deliveryNotes: form.deliveryNotes.trim() || undefined,

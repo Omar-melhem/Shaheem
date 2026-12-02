@@ -1,10 +1,10 @@
+import { governorateName } from '@/domain/governorates';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, CheckSquare, Pencil, Plus, XSquare } from 'lucide-react';
 import { useAppStore } from '@/app/state';
 import { merchantZoneOptions, resolveZoneFee } from '@/application/queries';
 import type { Merchant, ServiceArea } from '@/domain/types';
 import { areaLabel, childrenOf, isDestinationActive, topLevelAreas } from '@/domain/regions';
-import { cityName } from '@/domain/cities';
 import { formatMoney } from '@/domain/money';
 import { Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, IconAction, RowActions, SearchField } from '@/shared/components/ui';
 import { reportResult } from '@/shared/components/toast';
@@ -116,7 +116,7 @@ export function MerchantAreaPriceTable({ merchant }: { merchant: Merchant }) {
                       </td>
                       <td className="px-4 py-3">
                         <p className={cn('font-bold', a.parentId && 'ps-4')}>{areaLabel(a, areas)}</p>
-                        <p className={cn('text-xs text-ink-muted', a.parentId && 'ps-4')}>{cityName(a.cityId)}</p>
+                        <p className={cn('text-xs text-ink-muted', a.parentId && 'ps-4')}>{governorateName(a.governorateId)}</p>
                       </td>
                       <td className="px-4 py-3 font-bold">{price ? formatMoney(price.price) : <span className="text-ink-muted">—</span>}</td>
                       <td className="px-4 py-3">

@@ -148,7 +148,7 @@ describe('9 · optional «مجموع الطلب» in طلب كابتن', () => {
     expect(screen.getByText(ORDER_TOTAL_ERROR)).toBeInTheDocument();
     await userEvent.clear(total);
     await userEvent.type(total, '12.5');
-    await userEvent.selectOptions(screen.getByLabelText('منطقة التوصيل'), 'a-khalda');
+    await userEvent.selectOptions(screen.getByLabelText(/منطقة التوصيل/, { selector: 'select' }), 'a-khalda');
     await userEvent.click(screen.getByRole('button', { name: /تأكيد طلب كابتن/ }));
     const review = screen.getByRole('dialog');
     expect(within(review).getByText('مجموع الطلب')).toBeInTheDocument();
@@ -172,11 +172,10 @@ describe('1 · the Captain wallet shows the commission debit as a deduction', ()
 });
 
 describe('A1/A3 · locations are chosen by map tap or search — no draggable pin', () => {
-  it('merchant pickup and customer destination markers cannot be dragged', async () => {
+  it('the merchant pickup marker cannot be dragged (there is no customer pin, D-A88)', async () => {
     const { LocationPicker } = await import('@/features/admin/LocationPicker');
-    const { DestinationMapPicker } = await import('@/features/merchant/location/DestinationMapPicker');
     const point = { lat: 31.99, lng: 35.83 };
-    render(<><LocationPicker value={point} onChange={() => {}} /><DestinationMapPicker value={point} pickup={point} area={S().areas[0]} onChange={() => {}} /></>);
+    render(<LocationPicker value={point} onChange={() => {}} />);
     const markers = screen.getAllByTestId('marker');
     expect(markers.length).toBeGreaterThan(0);
     expect(markers.every((m) => m.getAttribute('data-draggable') === 'false')).toBe(true);

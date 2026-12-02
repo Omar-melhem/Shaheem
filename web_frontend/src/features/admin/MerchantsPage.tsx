@@ -1,10 +1,10 @@
+import { governorateName } from '@/domain/governorates';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Marker } from 'react-leaflet';
 import { Eye, History, Plus, Power, RotateCcw, Store, Pencil, Tags } from 'lucide-react';
 import { useAppStore } from '@/app/state';
 import { MERCHANT_CATEGORIES, type Merchant, type MerchantCategory } from '@/domain/types';
-import { cityName } from '@/domain/cities';
 import { formatMoney } from '@/domain/money';
 import { isActiveDelivery } from '@/domain/orderStatus';
 import { Badge, Button, Card, ConfirmDialog, DataTable, DetailRow, Drawer, EmptyState, IconAction, PageHeader, RowActions, Select, Toggle, SearchField } from '@/shared/components/ui';
@@ -130,6 +130,7 @@ function MerchantDetailDrawer({ merchantId, onClose, onEdit }: { merchantId: str
   const orders = useAppStore((s) => s.orders);
   const prices = useAppStore((s) => s.prices);
   const areas = useAppStore((s) => s.areas);
+  const merchantArea = areas.find((a) => a.id === merchant?.areaId);
   const [confirm, setConfirm] = useState(false);
 
   const merchantOrders = useMemo(() => orders.filter((o) => o.merchantId === merchantId).sort((a, b) => b.createdAt - a.createdAt), [orders, merchantId]);
@@ -161,7 +162,7 @@ function MerchantDetailDrawer({ merchantId, onClose, onEdit }: { merchantId: str
         <dl className="divide-y divide-cream-dark">
           <DetailRow label="فئة النشاط"><MerchantCategoryBadge category={merchant.category} /></DetailRow>
           <DetailRow label="الهاتف"><span dir="ltr">{merchant.phone}</span></DetailRow>
-          <DetailRow label="المدينة">{merchant.cityId ? cityName(merchant.cityId) : <span className="text-ink-muted">غير محددة (سجل قديم)</span>}</DetailRow>
+          <DetailRow label="المحافظة">{merchantArea ? governorateName(merchantArea.governorateId) : <span className="text-ink-muted">غير محددة (سجل قديم)</span>}</DetailRow>
           <DetailRow label="العنوان">{merchant.address}</DetailRow>
           <DetailRow label="تاريخ الإنشاء">{formatDate(merchant.createdAt)}</DetailRow>
           <DetailRow label="مناطق مفعّلة">{merchantPrices.filter((p) => p.status === 'active').length} من {areas.length}</DetailRow>
