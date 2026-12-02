@@ -11,9 +11,9 @@ import { scheduledForToday } from '@/application/dashboard';
 describe('login brand copy and car', () => {
   beforeEach(() => useSession.getState().signOut());
 
-  it('shows «شهم درايف» and the unvocalized tagline; the old line is gone', () => {
+  it('shows «Shaheem Delivery» and the unvocalized tagline; the old line is gone', () => {
     render(<MemoryRouter><LoginPage /></MemoryRouter>);
-    expect(screen.getAllByText('شهم درايف').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Shaheem Delivery').length).toBeGreaterThan(0);
     const taglines = screen.getAllByText('نوصلها بشهامة ونحفظها بأمانة');
     expect(taglines.length).toBeGreaterThan(0);
     // No Arabic tashkeel anywhere in the rendered tagline (U+064B–U+0652, incl. shadda and sukun).

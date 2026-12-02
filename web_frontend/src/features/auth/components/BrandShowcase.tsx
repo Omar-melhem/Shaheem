@@ -3,7 +3,7 @@ import { Logo } from '@/shared/components/Logo';
 import { LOGIN_SLOGAN, LOGIN_TITLE } from './LoginBrand';
 
 /**
- * Left brand panel: logo, «شهم درايف» and the vowel-marked tagline, centred on both axes.
+ * Left brand panel: logo, «Shaheem Delivery» and the unvocalized tagline, centred on both axes.
  * The driving SHAHM car is part of `background` (`ShahmDeliveryCar`).
  * `background` is a decorative layer behind the content; `overlay` hosts preview-only controls.
  */
