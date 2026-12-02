@@ -6,6 +6,13 @@ import { governorateName } from './governorates';
 // of the same governorate; one level only. Each area and subdivision is its own destination with its
 // own explicit coverage and price (no inheritance). Legacy `cityId` values stay on old records.
 
+/**
+ * Spelling-insensitive key for duplicate checks: trims, lower-cases, unifies أ/إ/آ→ا, ة→ه, ى→ي and
+ * collapses spaces. Used by the store and the import preview so both agree.
+ */
+export const normalizeAreaName = (v: string) =>
+  v.trim().toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ');
+
 export const isSubArea = (a: ServiceArea) => !!a.parentId;
 
 export const childrenOf = (areas: ServiceArea[], parentId: ID) =>

@@ -41,7 +41,7 @@ export function ServiceAreasPage() {
     <>
       <PageHeader
         title="مناطق التوصيل"
-        description="المحافظة ← المدينة ← المنطقة ← الأقسام. تُدار بالأسماء، ولكل منطقة وقسم سعر مستقل لكل تاجر من «أسعار التجار»."
+        description="المحافظة ← المنطقة ← التقسيم. تُدار بالأسماء يدوياً، ولكل منطقة وتقسيم تغطية وسعر مستقلان لكل تاجر من «أسعار التجار»."
         actions={
           <>
             <Button variant="outline" icon={<ListPlus className="h-4 w-4" />} onClick={() => setImporting(true)}>استيراد مناطق</Button>
@@ -56,7 +56,7 @@ export function ServiceAreasPage() {
             <Field label="المحافظة" htmlFor="areas-gov" className="w-48">
               <GovernorateSelect id="areas-gov" placeholder="كل المحافظات" value={governorateId} onChange={(e) => setGovernorateId(e.target.value)} />
             </Field>
-            <SearchField label="بحث في المناطق والأقسام" className="min-w-0 w-full sm:w-auto sm:min-w-[200px] max-w-sm flex-1" placeholder="ابحث بالاسم أو الاسم البديل" value={q} onChange={(e) => setQ(e.target.value)} />
+            <SearchField label="بحث في المناطق والتقسيمات" className="min-w-0 w-full sm:w-auto sm:min-w-[200px] max-w-sm flex-1" placeholder="ابحث بالاسم أو الاسم البديل" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           {roots.length === 0 ? (
             <EmptyState icon={<Shapes className="h-6 w-6" />} title="لا توجد مناطق" description={governorateId ? `لا توجد مناطق في ${governorateName(governorateId)} بعد.` : undefined} />

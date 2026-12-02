@@ -39,7 +39,7 @@ export function ZoneStatusDialog({ zone, onClose }: { zone: ServiceArea | null; 
           <p>أثر الإيقاف:</p>
           <ul className="list-disc space-y-1 ps-5">
             <li>لن تُقبل طلبات جديدة لعملاء داخلها لدى <b>{merchantsUsing}</b> تاجر.</li>
-            {sections > 0 && <li>أقسامها (<b>{sections}</b>) تتوقف معها ولا تُقبل طلبات إليها.</li>}
+            {sections > 0 && <li>تقسيماتها (<b>{sections}</b>) تتوقف معها ولا تُقبل طلبات إليها.</li>}
             <li>الطلبات السابقة (<b>{orderCount}</b>) تبقى كما هي برسومها المحفوظة.</li>
             <li>أسعار التجار لهذه المنطقة تبقى محفوظة وتعود عند إعادة التفعيل.</li>
           </ul>

@@ -66,7 +66,7 @@ export function MerchantAreasPage() {
         </div>
 
         {options.length > 0 && (
-          <SearchField label="بحث في مناطقك" className="max-w-sm print:hidden" placeholder="ابحث عن منطقة أو قسم" value={q} onChange={(e) => setQ(e.target.value)} />
+          <SearchField label="بحث في مناطقك" className="max-w-sm print:hidden" placeholder="ابحث عن منطقة أو تقسيم" value={q} onChange={(e) => setQ(e.target.value)} />
         )}
 
         {options.length === 0 ? (

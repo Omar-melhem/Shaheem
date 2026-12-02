@@ -44,7 +44,7 @@ export function CopyMerchantPricingDialog({ target, open, onClose }: { target: M
     if (!source) return;
     const result = copyPricing(source.id, target.id, mode);
     const changed = result.ok ? result.value.changed : 0;
-    if (reportResult(result, `تم نسخ ${changed} سعر من «${source.businessName}» إلى «${target.businessName}»`)) close();
+    if (reportResult(result, `تم نسخ ${changed} سعر من «${source.businessName}» إلى «${target.businessName}». لم تُفعَّل أي تغطية — فعّلها من صفحة المتجر.`)) close();
   };
 
   return (
@@ -127,7 +127,7 @@ export function CopyMerchantPricingDialog({ target, open, onClose }: { target: M
               <p>إلى: <b>{target.businessName}</b></p>
               <p>إضافة <b>{preview.counts.add}</b> سعر · استبدال <b>{preview.counts.update}</b> سعر · بدون تغيير <b>{preview.counts.unchanged + preview.counts.kept + preview.counts.skipped}</b></p>
             </div>
-            <p className="text-xs text-ink-muted">تنطبق الأسعار على الطلبات الجديدة فقط؛ الطلبات السابقة تحتفظ برسومها المحفوظة. لا تُنسخ أي بيانات أخرى للمتجر.</p>
+            <p className="text-xs text-ink-muted">تنطبق الأسعار على الطلبات الجديدة فقط؛ الطلبات السابقة تحتفظ برسومها المحفوظة. النسخ يغيّر الأسعار فقط ولا يفعّل تغطية أي منطقة؛ فعّل التغطية من «تحديد جميع المناطق» أو لكل منطقة. النسخ لقطة مستقلة: تعديلات المتجر المصدر لاحقاً لا تنتقل.</p>
             {mode === 'overwrite' && (
               <div className="rounded-xl border border-red-200 bg-red-50 p-3">
                 <Toggle checked={overwriteApproved} onChange={setOverwriteApproved} label={`أؤكد استبدال ${preview.counts.update} سعر حالي لهذا المتجر`} />

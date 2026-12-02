@@ -21,7 +21,7 @@ import { ADMIN_ACTOR, SYSTEM_ACTOR, type AppData } from './data';
 import { describeReasons } from '@/domain/eligibility';
 import { isValidLatLng, moveTowards, haversineMeters } from '@/domain/geo';
 import { isAutoDispatchEligible } from '@/domain/dispatch';
-import { isDestinationActive } from '@/domain/regions';
+import { isDestinationActive, normalizeAreaName } from '@/domain/regions';
 import { governorateName, isGovernorateId } from '@/domain/governorates';
 import { ACCOUNT_PASSWORD_REQUIRED, USERNAME_INVALID, USERNAME_TAKEN, canonicalUsername, isAccountPasswordAcceptable, isValidUsername, normalizeUsername } from '@/domain/account';
 import { DEMO_ADMIN, isUsernameTaken } from './accountIdentity';
@@ -119,8 +119,7 @@ export type CaptainInput = Pick<Captain, 'fullName' | 'phone' | 'username' | 'pa
 
 export { DEMO_ADMIN };
 
-const normalizeName = (v: string) =>
-  v.trim().toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ');
+const normalizeName = normalizeAreaName;
 
 /**
  * Account credentials for Merchants and Captains: username syntax, the shared any-non-empty password
