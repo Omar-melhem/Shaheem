@@ -97,8 +97,7 @@ class _Repo
       _run(() => const CompletedDeliveriesPage(items: []));
 
   @override
-  Future<CaptainRating> getRating() =>
-      _run(() => const CaptainRating(ratingsCount: 0));
+  Future<CaptainRating> getRating() => _run(() => const CaptainRating());
 
   @override
   Future<AccountDeletionStatus> requestAccountDeletion() =>

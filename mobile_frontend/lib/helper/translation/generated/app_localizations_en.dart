@@ -124,23 +124,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileRatingFailed => 'Couldn\'t load the rating.';
 
   @override
-  String get profileRatingNone => 'No ratings yet';
+  String get profileRatingNone => 'Not rated yet';
 
   @override
   String profileRatingValue(String value, String max) {
     return '$value / $max';
-  }
-
-  @override
-  String profileRatingCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count ratings',
-      one: '1 rating',
-      zero: 'No ratings',
-    );
-    return '$_temp0';
   }
 
   @override
@@ -959,8 +947,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String profileRatingSemanticsValue(String value, String max, String count) {
-    return 'Rating $value out of $max. $count';
+  String profileRatingSemanticsValue(String value, String max) {
+    return 'Rating $value out of $max.';
   }
 
   @override

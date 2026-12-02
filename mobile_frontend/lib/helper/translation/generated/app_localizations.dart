@@ -302,10 +302,10 @@ abstract class AppLocalizations {
   /// **'تعذّر تحميل التقييم.'**
   String get profileRatingFailed;
 
-  /// Profile (D-A77): the server confirmed there are no ratings yet.
+  /// Profile (D-A86): the server confirmed the Admin has not rated the captain yet (distinct from a rating of 0 and from a failed read).
   ///
   /// In ar, this message translates to:
-  /// **'لا توجد تقييمات بعد'**
+  /// **'لم يُقيَّم حسابك بعد'**
   String get profileRatingNone;
 
   /// Profile: the exact rating value on the fixed 5-star scale, e.g. 4.3 / 5 (shown LTR-isolated).
@@ -313,12 +313,6 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'{value} / {max}'**
   String profileRatingValue(String value, String max);
-
-  /// Profile (D-A77): how many ratings the server aggregated.
-  ///
-  /// In ar, this message translates to:
-  /// **'{count, plural, =0{لا توجد تقييمات} =1{تقييم واحد} =2{تقييمان} few{{count} تقييمات} many{{count} تقييماً} other{{count} تقييم}}'**
-  String profileRatingCount(int count);
 
   /// Profile: sign-out entry and its confirmation action.
   ///
@@ -1519,7 +1513,7 @@ abstract class AppLocalizations {
   /// **'منذ بدء العمل'**
   String get walletMetricsLifetimeNote;
 
-  /// Wallet earnings card (D-A76): no approved formula/source yet (D-P36); never shown as zero.
+  /// Wallet earnings card (D-A76): the server did not supply net earnings (no source yet or incomplete commission history); never shown as zero.
   ///
   /// In ar, this message translates to:
   /// **'غير متوفر حالياً'**
@@ -1660,11 +1654,11 @@ abstract class AppLocalizations {
   /// **'التقييم. {value}'**
   String profileRatingSemantics(String value);
 
-  /// Profile (R08): one screen-reader sentence for the rating value, the 5-star scale and the localized ratings count; the stars add no label.
+  /// Profile (D-A86): one screen-reader sentence for the Admin's current rating on the 5-star scale (no review count).
   ///
   /// In ar, this message translates to:
-  /// **'التقييم {value} من {max}. {count}'**
-  String profileRatingSemanticsValue(String value, String max, String count);
+  /// **'التقييم {value} من {max}.'**
+  String profileRatingSemanticsValue(String value, String max);
 
   /// My Orders declined record (R08): outcome with the offer kind; {kind} is the localized instant/scheduled label.
   ///

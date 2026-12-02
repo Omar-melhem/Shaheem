@@ -391,7 +391,10 @@ void main() {
         'account deletion is not configured, never faked', () async {
       final repo = DemoCaptainAccountRepository(newState());
       final rating = await repo.getRating();
-      expect((rating.average, rating.ratingsCount), (4.3, 27));
+      expect(
+        (rating.value, rating.ratedAt),
+        (4.5, DateTime.utc(2026, 11, 28, 9)),
+      );
       expect(rating.isValid, isTrue);
       final read = await GetCaptainRating(repo).call();
       expect(read, isA<RatingLoaded>());

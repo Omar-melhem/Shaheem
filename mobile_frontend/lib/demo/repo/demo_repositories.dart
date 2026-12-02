@@ -168,8 +168,8 @@ class DemoCaptainAccountRepository implements CaptainAccountRepository {
 
   @override
   Future<CaptainRating> getRating() async => CaptainRating(
-    ratingsCount: _state.fixtures.ratingsCount,
-    average: _state.fixtures.ratingAverage,
+    value: _state.fixtures.ratingValue,
+    ratedAt: _state.fixtures.ratedAt,
   );
 
   @override

@@ -18,8 +18,8 @@ import 'package:mobile_frontend/view/widget/buttons/app_text_button.dart';
 /// 1. the captain's full name;
 /// 2. the phone, LTR-isolated so its digits keep their order in Arabic;
 /// 3. the rating: five read-only stars with fractional fill
-///    ([ProfileRatingStars]) and the exact value, e.g. «4.3 / 5», with the
-///    number of ratings.
+///    ([ProfileRatingStars]) and the exact value, e.g. «4.5 / 5». It is the
+///    Admin's current rating (D-A86): read-only, no review count.
 ///
 /// Name and phone come from the one `AppSessionCubit` (no second user
 /// store, no editing); missing values show honest fallbacks. The rating
@@ -134,15 +134,14 @@ class _RatingBlock extends StatelessWidget {
     final String semantics;
     if (state.status == ProfileRatingStatus.loaded &&
         rating != null &&
-        rating.hasRatings) {
-      final average = rating.average!;
-      final value = number(average);
+        rating.isRated) {
+      final current = rating.value!;
+      final value = number(current);
       final max = number(CaptainRating.scale);
-      final count = l10n.profileRatingCount(rating.ratingsCount);
-      semantics = l10n.profileRatingSemanticsValue(value, max, count);
+      semantics = l10n.profileRatingSemanticsValue(value, max);
       visual = Column(
         children: [
-          ProfileRatingStars(value: average),
+          ProfileRatingStars(value: current),
           const SizedBox(height: 6),
           Text(
             ltrIsolate(l10n.profileRatingValue(value, max)),
@@ -151,7 +150,6 @@ class _RatingBlock extends StatelessWidget {
               fontWeight: FontWeight.bold,
             ),
           ),
-          Text(count, textAlign: TextAlign.center, style: secondary),
         ],
       );
     } else {

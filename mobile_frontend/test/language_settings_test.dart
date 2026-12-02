@@ -38,7 +38,7 @@ class _CountingAccount implements CaptainAccountRepository {
   @override
   Future<CaptainRating> getRating() async {
     ratingCalls++;
-    return const CaptainRating(ratingsCount: 27, average: 4.3);
+    return const CaptainRating(value: 4.3);
   }
 
   @override
@@ -94,9 +94,6 @@ void main() {
   });
 
   test('English plurals and formatting stay locale-independent', () {
-    expect(en.profileRatingCount(0), 'No ratings');
-    expect(en.profileRatingCount(1), '1 rating');
-    expect(en.profileRatingCount(27), '27 ratings');
     expect(en.routeDistanceAndTime('2.5', 1), endsWith('1 minute'));
     expect(en.routeDistanceAndTime('2.5', 7), endsWith('7 minutes'));
     // Amounts keep the same Western-digit format in both languages.

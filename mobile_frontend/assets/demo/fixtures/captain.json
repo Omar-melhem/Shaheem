@@ -11,8 +11,8 @@
     "profile_complete": true
   },
   "rating": {
-    "average": 4.3,
-    "ratings_count": 27
+    "value": 4.5,
+    "rated_at": "2026-11-28T09:00:00Z"
   },
   "availability": {
     "is_available": true,

@@ -264,8 +264,8 @@ class DemoFixtures {
     required this.captainName,
     required this.captainRole,
     this.captainPhone,
-    required this.ratingAverage,
-    required this.ratingsCount,
+    required this.ratingValue,
+    required this.ratedAt,
     required this.initiallyAvailable,
     required this.pendingOfferIds,
     required this.offers,
@@ -290,10 +290,11 @@ class DemoFixtures {
   /// Fictional phone shown on Profile; optional.
   final String? captainPhone;
 
-  /// The fictional rating the demo "server" reports, on the 5-star scale
-  /// (validated by the real use case, never by the demo).
-  final double? ratingAverage;
-  final int ratingsCount;
+  /// The fictional Admin-set rating the demo "server" reports on the 5-star
+  /// scale (null = not rated yet; validated by the real use case, never by
+  /// the demo), and when it was set.
+  final double? ratingValue;
+  final DateTime? ratedAt;
   final bool initiallyAvailable;
   final List<String> pendingOfferIds;
   final List<DemoOfferSeed> offers;
@@ -433,8 +434,11 @@ class DemoFixtures {
       captainName: person.req<String>('display_name'),
       captainRole: person.req<String>('role'),
       captainPhone: person.opt<String>('phone'),
-      ratingAverage: rating.opt<num>('average')?.toDouble(),
-      ratingsCount: rating.req<int>('ratings_count'),
+      ratingValue: rating.opt<num>('value')?.toDouble(),
+      ratedAt: switch (rating.opt<String>('rated_at')) {
+        final String text => DateTime.parse(text),
+        null => null,
+      },
       initiallyAvailable: captain.obj('availability').req<bool>('is_available'),
       pendingOfferIds: pending,
       offers: offers,

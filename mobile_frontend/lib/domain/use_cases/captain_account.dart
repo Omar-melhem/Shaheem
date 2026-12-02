@@ -11,7 +11,7 @@ sealed class RatingResult {
   const RatingResult();
 }
 
-/// The server answered with a valid rating (possibly "no ratings yet").
+/// The server answered with a valid rating (possibly "not rated yet").
 final class RatingLoaded extends RatingResult {
   const RatingLoaded(this.rating);
 

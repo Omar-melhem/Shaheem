@@ -1,50 +1,43 @@
-// The captain's rating and account-deletion outcomes as the SHAHM backend
+// The captain's Admin-set rating and account-deletion outcomes as the SHAHM backend
 // reports them (client revision D-A77, D-A78).
 
-/// The captain's rating from an explicit server read model (D-A77).
+/// The captain's **current rating set by the Admin** (D-A77, owner decision
+/// D-A86 of 2026-12-02): one value on the fixed 0..[scale] scale that the
+/// Admin assigns from the Captains page — not an average of trips or
+/// merchant reviews, and with no review count. The captain can read it but
+/// never edit it; Admin notes are never part of this read.
 ///
-/// The scale is **fixed at 0..[scale] (5 stars)** by owner decision. The
-/// source is decided (owner decision 2026-12-02, resolving D-P37): one
-/// **current rating set by the Admin** from the Captains page — not an
-/// average of trips or merchants — shown to the captain as-is. Admin notes
-/// are never part of this read. The model's `ratingsCount`/`average` shape
-/// predates that decision: until the concrete contract exists, an adapter
-/// maps "rated" to a positive count with the Admin value as [average] and
-/// "not rated yet" to a count of 0 (tracked in
-/// `docs/decisions/IMPLEMENTATION_ALIGNMENT.md`). The object carries the server's
-/// values unchanged: it never clamps, rounds or rescales them. Whether
-/// they may be shown is [isValid]; the use case turns an invalid answer
-/// into an "unavailable" outcome instead of displaying it.
+/// Three distinct answers reach the app:
+/// - rated: [value] is a finite number within 0..[scale] — a **0 is a real
+///   rating**, never "missing";
+/// - not rated yet: [value] is null (the Admin has not rated the captain);
+/// - unknown: a failed, unconfigured or invalid read, which the use case
+///   reports separately and which never reaches the UI as a value.
 ///
-/// "No ratings yet" ([hasRatings] false, a count of 0 without an average)
-/// is a confirmed answer, distinct from "unknown" (a failed, unconfigured
-/// or invalid read, which never reaches the UI as a value) and never shown
-/// as a zero score. Never a fabricated perfect rating.
+/// The object carries the server's values unchanged (never clamped, rounded
+/// or rescaled); [isValid] says whether they may be shown.
 class CaptainRating {
-  const CaptainRating({required this.ratingsCount, this.average});
+  const CaptainRating({this.value, this.ratedAt});
 
   /// The top of the rating scale (5 stars).
   static const double scale = 5;
 
-  /// How many ratings the server aggregated.
-  final int ratingsCount;
+  /// The Admin's current rating, or null when the captain is not rated yet.
+  final double? value;
 
-  /// The server's aggregated value; null when there are no ratings.
-  final double? average;
+  /// When the Admin last set the rating, when the server sends it.
+  final DateTime? ratedAt;
 
-  /// Whether the answer is coherent and inside the scale:
-  /// - the count is not negative;
-  /// - a count of 0 comes without an average ("no ratings yet");
-  /// - a positive count comes with a finite average within 0..[scale].
+  /// Whether the answer is coherent: no value at all, or a finite value
+  /// within 0..[scale].
   bool get isValid {
-    if (ratingsCount < 0) return false;
-    final value = average;
-    if (ratingsCount == 0) return value == null;
-    return value != null && value.isFinite && value >= 0 && value <= scale;
+    final v = value;
+    return v == null || (v.isFinite && v >= 0 && v <= scale);
   }
 
-  /// Whether there is a value to show (only meaningful when [isValid]).
-  bool get hasRatings => ratingsCount > 0 && average != null;
+  /// Whether the Admin has rated the captain (only meaningful when
+  /// [isValid]). A rating of 0 counts as rated.
+  bool get isRated => value != null;
 }
 
 /// What the server reported after accepting a deletion request (D-A78).

@@ -122,26 +122,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get profileRatingFailed => 'تعذّر تحميل التقييم.';
 
   @override
-  String get profileRatingNone => 'لا توجد تقييمات بعد';
+  String get profileRatingNone => 'لم يُقيَّم حسابك بعد';
 
   @override
   String profileRatingValue(String value, String max) {
     return '$value / $max';
-  }
-
-  @override
-  String profileRatingCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count تقييم',
-      many: '$count تقييماً',
-      few: '$count تقييمات',
-      two: 'تقييمان',
-      one: 'تقييم واحد',
-      zero: 'لا توجد تقييمات',
-    );
-    return '$_temp0';
   }
 
   @override
@@ -946,8 +931,8 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String profileRatingSemanticsValue(String value, String max, String count) {
-    return 'التقييم $value من $max. $count';
+  String profileRatingSemanticsValue(String value, String max) {
+    return 'التقييم $value من $max.';
   }
 
   @override

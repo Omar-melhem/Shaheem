@@ -188,7 +188,7 @@ void main() {
             find.byKey(MainNavigationBar.itemKey(d));
 
         setUp(() {
-          account.rating = const CaptainRating(ratingsCount: 4, average: 4.5);
+          account.rating = const CaptainRating(value: 4.5);
         });
 
         testWidgets('first show reads once; rebuilds read nothing', (
@@ -213,7 +213,10 @@ void main() {
           expect(find.text(l10n.profileRatingLoading), findsNothing);
           await tester.pumpAndSettle();
           expect(account.ratingCalls, 2);
-          expect(find.text(l10n.profileRatingCount(4)), findsOneWidget);
+          expect(
+            find.text(ltrIsolate(l10n.profileRatingValue('4.5', '5'))),
+            findsOneWidget,
+          );
         });
 
         testWidgets('resume while visible reads once; while hidden reads '
@@ -259,14 +262,13 @@ void main() {
         expect(find.text('أحمد الشهم'), findsOneWidget);
         expect(find.text(ltrIsolate('0791234567')), findsOneWidget);
         expect(find.byKey(ProfileRatingStars.rowKey), findsNothing);
-        account.rating = const CaptainRating(ratingsCount: 12, average: 4.25);
+        account.rating = const CaptainRating(value: 4.25);
         await tester.tap(find.text(l10n.retry));
         await tester.pumpAndSettle();
         expect(
           find.text(ltrIsolate(l10n.profileRatingValue('4.25', '5'))),
           findsOneWidget,
         );
-        expect(find.text(l10n.profileRatingCount(12)), findsOneWidget);
         expect(find.text(l10n.retry), findsNothing);
       });
 
@@ -280,18 +282,55 @@ void main() {
         expect(find.text('أحمد الشهم'), findsOneWidget);
       });
 
-      testWidgets('confirmed no ratings is distinct from unknown', (
-        tester,
-      ) async {
-        account.rating = const CaptainRating(ratingsCount: 0);
+      // D-A86: "not rated yet", a real 0 rating and a failed read are three
+      // different answers.
+      testWidgets('not rated yet is distinct from unknown and from a 0 '
+          'rating', (tester) async {
+        account.rating = const CaptainRating();
         await launchProfile(tester);
         expect(find.text(l10n.profileRatingNone), findsOneWidget);
         expect(find.text(l10n.profileRatingUnavailable), findsNothing);
+        expect(find.byKey(ProfileRatingStars.rowKey), findsNothing);
+      });
+
+      testWidgets('a rating of 0 is a real rating, not "not rated"', (
+        tester,
+      ) async {
+        account.rating = CaptainRating(
+          value: 0,
+          ratedAt: DateTime.utc(2026, 12, 2),
+        );
+        await launchProfile(tester);
+        expect(find.text(l10n.profileRatingNone), findsNothing);
+        expect(
+          find.text(ltrIsolate(l10n.profileRatingValue('0', '5'))),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('the rating is read-only: no review count and nothing to '
+          'edit or tap', (tester) async {
+        account.rating = const CaptainRating(value: 4.5);
+        await launchProfile(tester);
+        final section = find.byKey(ProfileSummarySection.sectionKey);
+        expect(
+          find.descendant(of: section, matching: find.byType(TextField)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(ProfileRatingStars.rowKey),
+            matching: find.byType(InkWell),
+          ),
+          findsNothing,
+        );
+        expect(find.textContaining('تقييم واحد'), findsNothing);
+        expect(find.textContaining('تقييمات'), findsNothing);
       });
 
       testWidgets('one centered section: name, then phone, then the stars '
           'and «4.3 / 5»', (tester) async {
-        account.rating = const CaptainRating(ratingsCount: 27, average: 4.3);
+        account.rating = const CaptainRating(value: 4.3);
         await launchProfile(tester);
         final section = find.byKey(ProfileSummarySection.sectionKey);
         expect(section, findsOneWidget);
@@ -308,20 +347,15 @@ void main() {
         for (final r in [name, phone, stars, value]) {
           expect(r.center.dx, moreOrLessEquals(center, epsilon: 1));
         }
-        expect(find.text(l10n.profileRatingCount(27)), findsOneWidget);
       });
 
       testWidgets('one localized semantics sentence; the stars add no label', (
         tester,
       ) async {
         final handle = tester.ensureSemantics();
-        account.rating = const CaptainRating(ratingsCount: 27, average: 4.3);
+        account.rating = const CaptainRating(value: 4.3);
         await launchProfile(tester);
-        final sentence = l10n.profileRatingSemanticsValue(
-          '4.3',
-          '5',
-          l10n.profileRatingCount(27),
-        );
+        final sentence = l10n.profileRatingSemanticsValue('4.3', '5');
         expect(find.bySemanticsLabel(sentence), findsOneWidget);
         expect(
           find.bySemanticsLabel(RegExp(r'^\u2066?4\.3 / 5')),
@@ -334,16 +368,16 @@ void main() {
         handle.dispose();
       });
 
-      for (final (average, count, text, fills) in [
-        (0.0, 3, '0', [0.0, 0.0, 0.0, 0.0, 0.0]),
-        (4.3, 27, '4.3', [1.0, 1.0, 1.0, 1.0, 0.3]),
-        (2.75, 4, '2.75', [1.0, 1.0, 0.75, 0.0, 0.0]),
-        (4.999, 9, '4.99', [1.0, 1.0, 1.0, 1.0, 0.999]),
-        (5.0, 2, '5', [1.0, 1.0, 1.0, 1.0, 1.0]),
+      for (final (average, text, fills) in [
+        (0.0, '0', [0.0, 0.0, 0.0, 0.0, 0.0]),
+        (4.3, '4.3', [1.0, 1.0, 1.0, 1.0, 0.3]),
+        (2.75, '2.75', [1.0, 1.0, 0.75, 0.0, 0.0]),
+        (4.999, '4.99', [1.0, 1.0, 1.0, 1.0, 0.999]),
+        (5.0, '5', [1.0, 1.0, 1.0, 1.0, 1.0]),
       ]) {
         testWidgets('valid $average: exact fill per star and «$text / 5», '
             'never rounded up', (tester) async {
-          account.rating = CaptainRating(ratingsCount: count, average: average);
+          account.rating = CaptainRating(value: average);
           await launchProfile(tester);
           expect(
             find.text(ltrIsolate(l10n.profileRatingValue(text, '5'))),
@@ -361,19 +395,10 @@ void main() {
       }
 
       for (final (label, rating) in [
-        ('above 5', const CaptainRating(ratingsCount: 3, average: 87)),
-        ('negative', const CaptainRating(ratingsCount: 3, average: -0.5)),
-        ('NaN', const CaptainRating(ratingsCount: 3, average: double.nan)),
-        (
-          'infinite',
-          const CaptainRating(ratingsCount: 3, average: double.infinity),
-        ),
-        ('negative count', const CaptainRating(ratingsCount: -1)),
-        (
-          'count 0 with an average',
-          const CaptainRating(ratingsCount: 0, average: 4),
-        ),
-        ('count without an average', const CaptainRating(ratingsCount: 5)),
+        ('above 5', const CaptainRating(value: 87)),
+        ('negative', const CaptainRating(value: -0.5)),
+        ('NaN', const CaptainRating(value: double.nan)),
+        ('infinite', const CaptainRating(value: double.infinity)),
       ]) {
         testWidgets('invalid ($label): «التقييم غير متوفر», no stars, no '
             'value, no clamping', (tester) async {
@@ -389,13 +414,15 @@ void main() {
 
       test('GetCaptainRating validates: invalid values never load', () async {
         final repo = FakeCaptainAccountRepository()
-          ..rating = const CaptainRating(ratingsCount: 2, average: 5.01);
+          ..rating = const CaptainRating(value: 5.01);
         expect(await GetCaptainRating(repo).call(), isA<RatingInvalid>());
-        repo.rating = const CaptainRating(ratingsCount: 2, average: 5);
+        repo.rating = const CaptainRating(value: 5);
         final ok = await GetCaptainRating(repo).call();
         expect(ok, isA<RatingLoaded>());
-        expect((ok as RatingLoaded).rating.average, 5);
-        repo.rating = const CaptainRating(ratingsCount: 0);
+        expect((ok as RatingLoaded).rating.value, 5);
+        repo.rating = const CaptainRating(value: 0);
+        expect(await GetCaptainRating(repo).call(), isA<RatingLoaded>());
+        repo.rating = const CaptainRating();
         expect(await GetCaptainRating(repo).call(), isA<RatingLoaded>());
       });
     });
@@ -463,7 +490,7 @@ void main() {
         setScreenSize(tester, 320, 640);
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        account.rating = const CaptainRating(ratingsCount: 1200, average: 4.8);
+        account.rating = const CaptainRating(value: 4.8);
         await openSettings(tester);
         expect(tester.takeException(), isNull);
         await tester.tap(find.byType(BackButton));
