@@ -1,0 +1,324 @@
+// The one order card, `AppOrderOfferCard` (Tasks 31 and 33: the owner's
+// design — icons, spacing, light divider, red fee, outlined «رفض»), with
+// the real font.
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_frontend/domain/entities/order_offer.dart';
+import 'package:mobile_frontend/domain/repositories/order_offer_repository.dart';
+import 'package:mobile_frontend/domain/use_cases/order_offers.dart';
+import 'package:mobile_frontend/helper/money/jod_format.dart';
+import 'package:mobile_frontend/theme/app_color.dart';
+import 'package:mobile_frontend/util/fonts.dart';
+import 'package:mobile_frontend/view/screens/home_screen/cubit/pending_offers_cubit.dart';
+import 'package:mobile_frontend/view/screens/home_screen/widget/pending_offers_sliver.dart';
+import 'package:mobile_frontend/view/widget/buttons/app_button.dart';
+import 'package:mobile_frontend/view/widget/order/app_order_offer_card.dart';
+
+import 'test_app.dart';
+
+/// The four detail icons, in reading order.
+const icons = [
+  Icons.storefront_outlined,
+  Icons.location_on_outlined,
+  Icons.flag_outlined,
+  Icons.payments_outlined,
+];
+
+/// Offers source with a fixed list (test data only).
+class FixedOfferRepository implements OrderOfferRepository {
+  FixedOfferRepository(this.offers);
+  final List<CaptainOrderOffer> offers;
+  @override
+  Future<List<CaptainOrderOffer>> getEligibleOffers() async => offers;
+  @override
+  Future<void> acceptOffer(String offerId) async {}
+}
+
+CaptainOrderOffer offer(
+  int i, {
+  String merchant = 'مطعم السنابل',
+  String area = 'تلاع العلي',
+  int fee = 2500,
+}) => CaptainOrderOffer(
+  id: 'o$i',
+  merchantName: merchant,
+  pickupLabel: 'الشميساني - عمّان',
+  deliveryAreaName: area,
+  deliveryFeeFils: fee,
+);
+
+const longMerchant =
+    'مطعم السنابل للمأكولات الشعبية والمشاوي والحلويات العربية الأصيلة';
+const longArea = 'تلاع العلي الشمالي بالقرب من دوار المدينة الرياضية';
+
+void main() {
+  setUpAll(() async {
+    final loader = FontLoader(AppFonts.ibmPlexSansArabic);
+    for (final weight in ['Light', 'Regular', 'Medium', 'SemiBold', 'Bold']) {
+      loader.addFont(
+        rootBundle.load(
+          'assets/fonts/ibm_plex_sans_arabic/IBMPlexSansArabic-$weight.ttf',
+        ),
+      );
+    }
+    await loader.load();
+  });
+
+  Future<void> pump(
+    WidgetTester tester,
+    Widget card, {
+    TextDirection? direction,
+  }) => tester.pumpWidget(
+    testApp(
+      SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: direction == null
+            ? card
+            : Directionality(textDirection: direction, child: card),
+      ),
+    ),
+  );
+
+  /// Expects [icon] once, decorative, [size] px, dark neutral, [gap] px on the
+  /// logical start side of [text] (right in RTL, left in LTR).
+  void expectIconBeside(
+    WidgetTester tester,
+    IconData icon,
+    Finder text,
+    TextDirection direction, {
+    required double size,
+    required double gap,
+  }) {
+    final iconFinder = find.byIcon(icon);
+    expect(iconFinder, findsOneWidget);
+    final widget = tester.widget<Icon>(iconFinder);
+    expect(widget.size, size);
+    expect(widget.color, AppColor.secondary);
+    expect(widget.semanticLabel, isNull);
+    final iconRect = tester.getRect(iconFinder);
+    final textRect = tester.getRect(text);
+    if (direction == TextDirection.rtl) {
+      expect(iconRect.left, greaterThanOrEqualTo(textRect.right));
+      expect(iconRect.left - textRect.right, closeTo(gap, 0.5));
+    } else {
+      expect(iconRect.right, lessThanOrEqualTo(textRect.left));
+      expect(textRect.left - iconRect.right, closeTo(gap, 0.5));
+    }
+    // Same line as the text's first line.
+    expect((iconRect.center.dy - textRect.center.dy).abs(), lessThan(14));
+  }
+
+  /// The line above the fee is the light divider token, thin.
+  void expectSoftDivider(WidgetTester tester) {
+    final divider = tester.widget<Divider>(find.byType(Divider));
+    expect(divider.thickness, 0.7);
+    // D-A69 decorative divider token (light neutral).
+    expect(divider.color, AppColor.divider);
+    expect(divider.color!.computeLuminance(), greaterThan(0.75));
+  }
+
+  group('AppOrderOfferCard (production)', () {
+    Widget card(
+      CaptainOrderOffer o, {
+      VoidCallback? onAccept,
+      bool busy = false,
+    }) => AppOrderOfferCard(offer: o, onAccept: onAccept, accepting: busy);
+
+    for (final direction in TextDirection.values) {
+      testWidgets('icons beside their texts at the logical start '
+          '(${direction.name})', (tester) async {
+        await pump(
+          tester,
+          card(offer(1), onAccept: () {}),
+          direction: direction,
+        );
+        expectIconBeside(
+          tester,
+          Icons.storefront_outlined,
+          find.text('مطعم السنابل'),
+          direction,
+          size: 24,
+          gap: 10,
+        );
+        expectIconBeside(
+          tester,
+          Icons.location_on_outlined,
+          find.text(l10n.offerPickupLine('الشميساني - عمّان')),
+          direction,
+          size: 22,
+          gap: 10,
+        );
+        expectIconBeside(
+          tester,
+          Icons.flag_outlined,
+          find.text(l10n.offerDeliveryAreaLine('تلاع العلي')),
+          direction,
+          size: 22,
+          gap: 10,
+        );
+        expectIconBeside(
+          tester,
+          Icons.payments_outlined,
+          find.text(l10n.offerDeliveryFeeLabel),
+          direction,
+          size: 22,
+          gap: 8,
+        );
+      });
+    }
+
+    testWidgets('soft divider above the fee; fee unchanged (2.500 د.أ)', (
+      tester,
+    ) async {
+      await pump(tester, card(offer(1), onAccept: () {}));
+      expectSoftDivider(tester);
+      final fee = find.textContaining('2.500');
+      expect(fee, findsOneWidget);
+      expect(
+        tester.widget<Text>(fee).data,
+        '${ltrIsolate('2.500')} ${l10n.walletCurrencySymbol}',
+      );
+      // The full fee is emphasized in red and bold (D-A69).
+      expect(tester.widget<Text>(fee).style?.color, AppColor.primary);
+      expect(tester.widget<Text>(fee).style?.fontWeight, FontWeight.bold);
+      // Owner spacing: 20 px on both sides of the line.
+      final dividerRect = tester.getRect(find.byType(Divider));
+      // The area row is as tall as its taller child (22 px icon or text).
+      final areaBottom = [
+        tester.getRect(find.textContaining('تلاع العلي')).bottom,
+        tester.getRect(find.byIcon(Icons.flag_outlined)).bottom,
+      ].reduce((a, b) => a > b ? a : b);
+      expect(dividerRect.top - areaBottom, closeTo(20, 0.5));
+      expect(tester.getRect(fee).top, greaterThan(dividerRect.bottom + 19));
+      // Divider between the delivery area and the fee.
+      final dividerY = tester.getCenter(find.byType(Divider)).dy;
+      expect(
+        dividerY,
+        greaterThan(tester.getRect(find.textContaining('تلاع العلي')).bottom),
+      );
+      expect(dividerY, lessThan(tester.getRect(fee).top));
+    });
+
+    testWidgets('icons add no screen-reader text; summary and buttons kept', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, card(offer(1), onAccept: () {}));
+      expect(
+        find.bySemanticsLabel(
+          l10n.offerCardSemantics(
+            'مطعم السنابل',
+            'الشميساني - عمّان',
+            'تلاع العلي',
+            '2.500',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(l10n.offerAccept), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('one Accept (D-A82): taps, disabled and busy', (tester) async {
+      var accepted = 0;
+      await pump(tester, card(offer(1), onAccept: () => accepted++));
+      expect(find.byType(AppButton), findsOneWidget);
+      await tester.tap(find.text(l10n.offerAccept));
+      expect(accepted, 1);
+
+      // Busy: spinner, no tap reaches the callback.
+      await pump(
+        tester,
+        card(offer(1), onAccept: () => accepted++, busy: true),
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.tap(find.byType(AppButton), warnIfMissed: false);
+      expect(accepted, 1);
+
+      // Disabled: null callback.
+      await pump(tester, card(offer(1)));
+      await tester.tap(find.text(l10n.offerAccept), warnIfMissed: false);
+      expect(accepted, 1);
+      // «قبول» keeps AppButton's default theme red (D-A69).
+      expect(
+        tester
+            .widget<AppButton>(find.widgetWithText(AppButton, l10n.offerAccept))
+            .backgroundColor,
+        isNull,
+      );
+    });
+
+    for (final width in [320.0, 375.0, 450.0]) {
+      for (final scale in [1.0, 2.0, 3.0]) {
+        for (final direction in TextDirection.values) {
+          testWidgets('$width px × $scale ${direction.name}: long names wrap, '
+              'nothing overflows, the fee is whole', (tester) async {
+            setScreenSize(tester, width, 1600);
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            await pump(
+              tester,
+              card(
+                offer(1, merchant: longMerchant, area: longArea, fee: 12345),
+                onAccept: () {},
+              ),
+              direction: direction,
+            );
+            expect(tester.takeException(), isNull);
+            for (final icon in icons) {
+              expect(find.byIcon(icon), findsOneWidget);
+            }
+            final fee = find.textContaining('12.345');
+            expect(fee, findsOneWidget);
+            final cardRect = tester.getRect(find.byType(AppOrderOfferCard));
+            final feeRect = tester.getRect(fee);
+            expect(feeRect.left, greaterThanOrEqualTo(cardRect.left));
+            expect(feeRect.right, lessThanOrEqualTo(cardRect.right));
+            // Full width inside the 16 px padding.
+            expect(cardRect.width, width - 32);
+          });
+        }
+      }
+    }
+  });
+
+  group('PendingOffersSliver stays lazy with the new card', () {
+    for (final count in [0, 1, 100, 500]) {
+      testWidgets('$count offers', (tester) async {
+        setScreenSize(tester, 375, 800);
+        final cubit = PendingOffersCubit(
+          GetEligibleOffers(
+            FixedOfferRepository([for (var i = 1; i <= count; i++) offer(i)]),
+          ),
+          AcceptOrderOffer(FixedOfferRepository(const [])),
+          () => true,
+        );
+        addTearDown(cubit.close);
+        await cubit.load();
+        await tester.pumpWidget(
+          testApp(
+            BlocProvider.value(
+              value: cubit,
+              child: const CustomScrollView(slivers: [PendingOffersSliver()]),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final built = tester
+            .widgetList(find.byType(AppOrderOfferCard, skipOffstage: false))
+            .length;
+        expect(built, lessThanOrEqualTo(count));
+        expect(built, lessThan(10));
+        if (count > 0) {
+          expect(find.byKey(const ValueKey('o1')), findsOneWidget);
+        }
+      });
+    }
+  });
+}
