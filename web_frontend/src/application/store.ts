@@ -37,14 +37,9 @@ import { AREA_REQUIRED, AREA_UNAVAILABLE } from '@/domain/destination';
 import { ORDER_TOTAL_ERROR, isValidOrderTotal } from '@/domain/orderTotal';
 import { resolveZoneFee } from './queries';
 import { isUnchangedLegacyLocation, pickupAddressLabel, pickupLocationError } from './merchantLocation';
-<<<<<<< HEAD:src/application/store.ts
 import { copyMerchantPricing as copyMerchantPricingUseCase } from './pricingCopy';
-import { captainActiveOrder, captainBalance, captainEligibility, captainHeldCommission, eligibleCaptains } from './captainQueries';
-=======
-import { previewPricingCopy, type PricingCopyMode } from './pricingCopy';
 import { planAreaBundle, type BundleDraft } from './areaBundle';
 import { captainActiveOrder, captainBalance, captainDeliveryStats, captainEligibility, eligibleCaptains } from './captainQueries';
->>>>>>> origin/merge/yousef-omar:web_frontend/src/application/store.ts
 import { pushAlert, transition, uid, withdrawPendingOffers } from './orderMutations';
 import { afterOfferResolved, startPublicDispatch } from './dispatchRounds';
 import { done, fail, ok, type Failure, type Result } from './result';

@@ -2,6 +2,8 @@
 
 Branch `merge/yousef-omar` (fast-forwarded from `feat/area-bundles-2026-12-02`). Latest verification (2026-12-02): `npm run typecheck` passed; `npm test` → **672 passed**; `npm run build` passed; `npm run coverage` passed (95.86 / 93.31 / 96.16 / 97.71). Log: [`../../quality/VERIFICATION.md`](../../quality/VERIFICATION.md).
 
+On `Omar-Shaheem`, the local Vite app opened in Chrome on port `5173` after resolving merge conflicts in the store imports and the pricing-copy dialog. [Verification on `Omar-Shaheem`](../../changes/2026-12-02-local-web-startup.md).
+
 ## Changed on 2026-12-02
 
 - Wallet: hold removed; resulting-balance recharge cap (≤ 5.000 JOD) with headroom; demo 2-JOD threshold removed; net lifetime earnings with missing-snapshot handling.
