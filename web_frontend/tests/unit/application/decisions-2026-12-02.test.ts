@@ -118,9 +118,11 @@ describe('Captain rating (Admin-set, audited)', () => {
     const s = newStore();
     const c = s.state().captains[0];
     valueOf(s.state().rateCaptain(c.id, 3, 'ملاحظة داخلية سرية'));
-    const entry = s.state().adminAudit[0];
+    const entry = s.state().adminAudit.find((e) => e.kind === 'captain_rating');
     expect(entry).toMatchObject({ kind: 'captain_rating', targetId: c.id, previous: c.rating, next: 3 });
-    expect(JSON.stringify(entry)).not.toContain('ملاحظة داخلية سرية');
+    // The notes change is audited separately, without its text.
+    expect(s.state().adminAudit.find((e) => e.kind === 'captain_notes')).toMatchObject({ targetId: c.id });
+    expect(JSON.stringify(s.state().adminAudit)).not.toContain('ملاحظة داخلية سرية');
     expect(failureOf(s.state().rateCaptain(c.id, 6, ''))).toBe('التقييم يجب أن يكون بين 0 و5');
   });
 });

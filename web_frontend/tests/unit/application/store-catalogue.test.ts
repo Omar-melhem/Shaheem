@@ -28,8 +28,8 @@ describe('createZone', () => {
     const { state } = newStore();
     const id = valueOf(state().createZone(zone({ parentId: 'a-khalda', name: 'الحي الشرقي', governorateId: 'irbid' })));
     expect(state().areas.find((a) => a.id === id)).toMatchObject({ parentId: 'a-khalda', governorateId: 'amman', polygon: [] });
-    expect(failureOf(state().createZone(zone({ parentId: id, name: 'فرعي' })))).toBe('لا يمكن إضافة قسم داخل قسم — اختر منطقة رئيسية');
-    expect(failureOf(state().createZone(zone({ parentId: 'a-khalda', name: '' })))).toBe('اسم القسم مطلوب');
+    expect(failureOf(state().createZone(zone({ parentId: id, name: 'فرعي' })))).toBe('لا يمكن إضافة تفرع داخل تفرع — اختر منطقة رئيسية');
+    expect(failureOf(state().createZone(zone({ parentId: 'a-khalda', name: '' })))).toBe('اسم التفرع مطلوب');
   });
 });
 
@@ -45,14 +45,14 @@ describe('updateZone / setServiceAreaStatus', () => {
 
   it('a subdivision follows its parent governorate', () => {
     const { state } = newStore();
-    const id = valueOf(state().createZone(zone({ parentId: 'a-khalda', name: 'قسم' })));
-    expect(failureOf(state().updateZone(id, { governorateId: 'irbid' }))).toBe('التقسيم يتبع محافظة منطقته الأم');
+    const id = valueOf(state().createZone(zone({ parentId: 'a-khalda', name: 'تفرع' })));
+    expect(failureOf(state().updateZone(id, { governorateId: 'irbid' }))).toBe('التفرع يتبع محافظة منطقته الأم');
   });
 
   it('an area with subdivisions, or linked to merchants, cannot move governorate', () => {
     const { state } = newStore();
-    valueOf(state().createZone(zone({ parentId: 'a-khalda', name: 'قسم' })));
-    expect(failureOf(state().updateZone('a-khalda', { governorateId: 'irbid' }))).toBe('لا يمكن نقل منطقة لها تقسيمات إلى محافظة أخرى');
+    valueOf(state().createZone(zone({ parentId: 'a-khalda', name: 'تفرع' })));
+    expect(failureOf(state().updateZone('a-khalda', { governorateId: 'irbid' }))).toBe('لا يمكن نقل منطقة لها تفرعات إلى محافظة أخرى');
     expect(failureOf(state().updateZone('a-jubaiha', { governorateId: 'irbid' }))).toBe('لا يمكن نقل منطقة مرتبطة بمواقع تجار إلى محافظة أخرى');
     // An area with no dependants may move; no City is asked for.
     valueOf(state().updateZone('a-uthaina', { governorateId: 'irbid' }));

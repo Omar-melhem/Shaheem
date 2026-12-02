@@ -31,10 +31,13 @@ export function AccountCredentialsFields({
   password,
   errors,
   onChange,
+  withPassword = true,
 }: {
   idPrefix: string;
   username: string;
   password: string;
+  /** False on ordinary edits: the password is never shown there; resetting it is a separate action. */
+  withPassword?: boolean;
   errors: CredentialErrors;
   onChange: (patch: { username?: string; password?: string }) => void;
 }) {
@@ -44,9 +47,11 @@ export function AccountCredentialsFields({
         <Field label="اسم المستخدم" required htmlFor={`${idPrefix}-username`} error={errors.username} hint={errors.username ? undefined : 'لتسجيل الدخول: أحرف إنجليزية أو أرقام، ولا يتكرر بين الحسابات'}>
           <Input id={`${idPrefix}-username`} value={username} onChange={(e) => onChange({ username: e.target.value })} dir="ltr" autoComplete="off" aria-invalid={!!errors.username} aria-describedby={`${idPrefix}-username-msg`} className="rtl:text-right" />
         </Field>
-        <Field label="كلمة المرور" required htmlFor={`${idPrefix}-password`} error={errors.password}>
-          <PasswordField id={`${idPrefix}-password`} value={password} onChange={(e) => onChange({ password: e.target.value })} autoComplete="new-password" aria-invalid={!!errors.password} aria-describedby={errors.password ? `${idPrefix}-password-msg` : undefined} />
-        </Field>
+        {withPassword && (
+          <Field label="كلمة المرور" required htmlFor={`${idPrefix}-password`} error={errors.password}>
+            <PasswordField id={`${idPrefix}-password`} value={password} onChange={(e) => onChange({ password: e.target.value })} autoComplete="new-password" aria-invalid={!!errors.password} aria-describedby={errors.password ? `${idPrefix}-password-msg` : undefined} />
+          </Field>
+        )}
       </FormRow>
     </FormSection>
   );

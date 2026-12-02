@@ -79,7 +79,7 @@ export function MerchantAreaPriceTable({ merchant }: { merchant: Merchant }) {
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 border-b border-cream-dark p-4">
-          <SearchField label="بحث في المناطق" className="min-w-0 w-full sm:w-auto sm:min-w-[200px] max-w-sm flex-1" placeholder="ابحث عن منطقة أو تقسيم" value={q} onChange={(e) => setQ(e.target.value)} />
+          <SearchField label="بحث في المناطق" className="min-w-0 w-full sm:w-auto sm:min-w-[200px] max-w-sm flex-1" placeholder="ابحث عن منطقة أو تفرع" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" icon={<CheckSquare className="h-4 w-4" />} disabled={toEnable.length === 0} onClick={() => setBulk('select')}>
               تحديد جميع المناطق
@@ -88,7 +88,7 @@ export function MerchantAreaPriceTable({ merchant }: { merchant: Merchant }) {
               إلغاء تحديد الكل
             </Button>
           </div>
-          <p className="w-full text-xs text-ink-muted">«تحديد جميع المناطق» يفعّل كل المناطق والتقسيمات النشطة في الكتالوج ({activeIds.length})، بغض النظر عن البحث. لا يضيف أي سعر.</p>
+          <p className="w-full text-xs text-ink-muted">«تحديد جميع المناطق» يفعّل كل المناطق والتفرعات النشطة في الكتالوج ({activeIds.length})، بغض النظر عن البحث. لا يضيف أي سعر.</p>
         </div>
         {rows.length === 0 ? (
           <EmptyState title="لا توجد مناطق مطابقة" description="أضف المناطق من صفحة «مناطق التوصيل»." />

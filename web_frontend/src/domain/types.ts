@@ -95,6 +95,12 @@ export interface Captain extends DemoCredentials {
    * Every change is audited (`AdminAuditEntry` kind `captain_rating`). Absent = not rated yet.
    */
   rating?: number;
+  /**
+   * When and by whom the **rating value** last changed (R2/R3 `rated_at`, `rated_by_user_id`). A
+   * notes-only edit never touches these. Absent before the first rating.
+   */
+  ratedAt?: number;
+  ratedBy?: string;
   /** Internal Admin notes: never shown to the Captain or to any Merchant. */
   adminNotes?: string;
   createdAt: number;
@@ -114,7 +120,7 @@ export interface ServiceArea {
    * lost; new areas have none and no rule reads it.
    */
   cityId?: string | null;
-  /** Parent area for a subdivision (تقسيم/قسم); null for a top-level area. One level only. */
+  /** Parent area for a subdivision («تفرع»); null for a top-level area. One level only. */
   parentId: ID | null;
   name: string;
   aliases: string[];
@@ -343,7 +349,11 @@ export type AdminAuditEntry =
   | { id: ID; kind: 'commission_rate'; previousBp: number; nextBp: number; actor: ActorRef; at: number }
   | { id: ID; kind: 'password_reset'; targetRole: 'merchant' | 'captain'; targetId: ID; targetName: string; actor: ActorRef; at: number }
   /** Admin rating change with before/after values (owner 2026-12-02). Notes are never copied here. */
-  | { id: ID; kind: 'captain_rating'; targetId: ID; targetName: string; previous?: number; next?: number; actor: ActorRef; at: number };
+  | { id: ID; kind: 'captain_rating'; targetId: ID; targetName: string; previous?: number; next?: number; actor: ActorRef; at: number }
+  /** Internal notes changed — the fact only, never the text. */
+  | { id: ID; kind: 'captain_notes'; targetId: ID; targetName: string; actor: ActorRef; at: number }
+  /** One confirmed «إضافة حزمة مناطق» operation: counts only (names live on the area records). */
+  | { id: ID; kind: 'area_bundle'; governorateId: string; createdRoots: number; createdChildren: number; reused: number; actor: ActorRef; at: number };
 
 export type SupportChannel = 'phone' | 'whatsapp' | 'email' | 'other';
 

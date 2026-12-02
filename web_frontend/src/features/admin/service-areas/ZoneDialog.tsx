@@ -40,10 +40,10 @@ export function ZoneDialog({ editing, onClose }: { editing: ZoneEditing | null; 
       editing.mode === 'edit'
         ? updateZone(editing.zone.id, isSection ? { name: base.name, aliases: base.aliases, notes: base.notes } : base)
         : createZone({ ...base, parentId: parent?.id ?? null });
-    if (reportResult(result, editing.mode === 'edit' ? 'تم الحفظ' : isSection ? 'تمت إضافة التقسيم' : 'تمت إضافة المنطقة')) onClose();
+    if (reportResult(result, editing.mode === 'edit' ? 'تم الحفظ' : isSection ? 'تمت إضافة التفرع' : 'تمت إضافة المنطقة')) onClose();
   };
 
-  const title = editing.mode === 'edit' ? (isSection ? 'تعديل التقسيم' : 'تعديل المنطقة') : isSection ? 'تقسيم جديد' : 'منطقة توصيل جديدة';
+  const title = editing.mode === 'edit' ? (isSection ? 'تعديل التفرع' : 'تعديل المنطقة') : isSection ? 'تفرع جديد' : 'منطقة توصيل جديدة';
 
   return (
     <Dialog
@@ -64,7 +64,7 @@ export function ZoneDialog({ editing, onClose }: { editing: ZoneEditing | null; 
             <GovernorateSelect id="zone-gov" value={form.governorateId} onChange={(e) => setForm({ ...form, governorateId: e.target.value })} />
           </Field>
         )}
-        <Field label={isSection ? 'اسم التقسيم' : 'اسم المنطقة بالعربية'} required>
+        <Field label={isSection ? 'اسم التفرع' : 'اسم المنطقة بالعربية'} required>
           <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={isSection ? 'مثال: الحي الشرقي' : 'مثال: ضاحية الرشيد'} disabled={!ready} />
         </Field>
         <Field label="أسماء بديلة / تهجئات" optional hint="افصل بينها بفاصلة. تساعد في البحث وتمنع التكرار.">
@@ -73,7 +73,7 @@ export function ZoneDialog({ editing, onClose }: { editing: ZoneEditing | null; 
         <Field label="ملاحظات داخلية" optional>
           <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} disabled={!ready} />
         </Field>
-        {editing.mode !== 'edit' && <p className="text-xs text-ink-muted">بعد الحفظ فعّلها للتجار وحدّد لها سعراً من «أسعار التجار». كل منطقة وتقسيم لهما تغطية وسعر مستقلان، ولا يرث التقسيم شيئاً من منطقته.</p>}
+        {editing.mode !== 'edit' && <p className="text-xs text-ink-muted">بعد الحفظ فعّلها للتجار وحدّد لها سعراً من «أسعار التجار». كل منطقة وتفرع لهما تغطية وسعر مستقلان، ولا يرث التفرع شيئاً من منطقته.</p>}
       </div>
     </Dialog>
   );

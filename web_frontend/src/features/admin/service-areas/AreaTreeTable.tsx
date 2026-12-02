@@ -7,10 +7,10 @@ import { governorateName } from '@/domain/governorates';
 import { Badge, DataTable, IconAction, RowActions, Toggle } from '@/shared/components/ui';
 import { cn } from '@/shared/lib/cn';
 
-const HEADERS = ['المنطقة', 'المحافظة', 'تقسيمات', 'تجار يغطّونها', 'طلبات', 'الحالة'];
+const HEADERS = ['المنطقة', 'المحافظة', 'تفرعات', 'تجار يغطّونها', 'طلبات', 'الحالة'];
 const LEGEND = [
   { icon: <Pencil />, label: 'تعديل الاسم والأسماء البديلة والملاحظات' },
-  { icon: <Plus />, label: 'إضافة تقسيم تحت المنطقة' },
+  { icon: <Plus />, label: 'إضافة تفرع إلى المنطقة' },
 ];
 
 /**
@@ -57,7 +57,7 @@ export function AreaTreeTable({
                 onClick={() => toggleOpen(a.id)}
                 disabled={sectionCount === 0}
                 aria-expanded={sectionCount > 0 ? !collapsed.has(a.id) : undefined}
-                aria-label={`تقسيمات ${a.name}`}
+                aria-label={`تفرعات ${a.name}`}
                 className="mt-0.5 rounded p-0.5 text-ink-muted hover:bg-cream disabled:invisible"
               >
                 <ChevronDown className={cn('h-4 w-4 transition-transform', collapsed.has(a.id) && 'rtl:rotate-90 ltr:-rotate-90')} />
@@ -84,7 +84,7 @@ export function AreaTreeTable({
         </td>
         <RowActions>
           <IconAction icon={<Pencil />} label={`تعديل ${a.name}`} onClick={() => onEdit(a)} />
-          {depth === 0 && <IconAction icon={<Plus />} label={`إضافة تقسيم إلى ${a.name}`} tone="primary" onClick={() => onAddSection(a)} />}
+          {depth === 0 && <IconAction icon={<Plus />} label={`إضافة تفرع إلى ${a.name}`} tone="primary" onClick={() => onAddSection(a)} />}
         </RowActions>
       </tr>
     );

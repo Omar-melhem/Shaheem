@@ -9,12 +9,13 @@ import { GovernorateSelect } from './GovernorateSelect';
 import { ZoneDialog, type ZoneEditing } from './ZoneDialog';
 import { ZoneStatusDialog } from './ZoneStatusDialog';
 import { DeliveryRoutesCard } from './DeliveryRoutesCard';
-import { AreaImportDialog } from './AreaImportDialog';
+import { AreaBundleDialog } from './AreaBundleDialog';
 import { AreaTreeTable } from './AreaTreeTable';
 
 /**
- * Region catalogue (CR v1.4 §1): Governorate → City → Area → optional sections, managed by
- * name with no map or boundary anywhere on this page. Routes saved earlier are listed below; new
+ * Region catalogue (owner 2026-12-02, D-A94): Governorate → Area → optional subdivision («تفرع»),
+ * managed by name with no map or boundary anywhere on this page. Several areas are added at once
+ * with «إضافة حزمة مناطق» (D-A100, reviewed before writing). Routes saved earlier are listed below; new
  * routes are no longer created here (owner, 2026-11-25).
  */
 export function ServiceAreasPage() {
@@ -23,11 +24,11 @@ export function ServiceAreasPage() {
   const [governorateId, setGovernorateId] = useState('');
   const [editing, setEditing] = useState<ZoneEditing | null>(null);
   const [toggling, setToggling] = useState<ServiceArea | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [bundling, setBundling] = useState(false);
 
   const needle = q.trim().toLowerCase();
   const inGovernorate = areas.filter((a) => !governorateId || a.governorateId === governorateId);
-  // Search matches areas or sections; a matching section keeps its parent visible.
+  // Search matches areas or subdivisions; a matching section keeps its parent visible.
   const visibleIds = useMemo(() => {
     if (!needle) return null;
     const hit = inGovernorate.filter((a) => [a.name, ...a.aliases].some((n) => n.toLowerCase().includes(needle)));
@@ -41,10 +42,10 @@ export function ServiceAreasPage() {
     <>
       <PageHeader
         title="مناطق التوصيل"
-        description="المحافظة ← المنطقة ← التقسيم. تُدار بالأسماء يدوياً، ولكل منطقة وتقسيم تغطية وسعر مستقلان لكل تاجر من «أسعار التجار»."
+        description="المحافظة / المنطقة / التفرع. تُدار بالأسماء يدوياً، ولكل منطقة وتفرع تغطية وسعر مستقلان لكل تاجر من «أسعار التجار»."
         actions={
           <>
-            <Button variant="outline" icon={<ListPlus className="h-4 w-4" />} onClick={() => setImporting(true)}>استيراد مناطق</Button>
+            <Button variant="outline" icon={<ListPlus className="h-4 w-4" />} onClick={() => setBundling(true)}>إضافة حزمة مناطق</Button>
             <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ mode: 'new' })}>منطقة جديدة</Button>
           </>
         }
@@ -56,7 +57,7 @@ export function ServiceAreasPage() {
             <Field label="المحافظة" htmlFor="areas-gov" className="w-48">
               <GovernorateSelect id="areas-gov" placeholder="كل المحافظات" value={governorateId} onChange={(e) => setGovernorateId(e.target.value)} />
             </Field>
-            <SearchField label="بحث في المناطق والتقسيمات" className="min-w-0 w-full sm:w-auto sm:min-w-[200px] max-w-sm flex-1" placeholder="ابحث بالاسم أو الاسم البديل" value={q} onChange={(e) => setQ(e.target.value)} />
+            <SearchField label="بحث في المناطق والتفرعات" className="min-w-0 w-full sm:w-auto sm:min-w-[200px] max-w-sm flex-1" placeholder="ابحث بالاسم أو الاسم البديل" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           {roots.length === 0 ? (
             <EmptyState icon={<Shapes className="h-6 w-6" />} title="لا توجد مناطق" description={governorateId ? `لا توجد مناطق في ${governorateName(governorateId)} بعد.` : undefined} />
@@ -76,7 +77,12 @@ export function ServiceAreasPage() {
 
       <ZoneDialog editing={editing} onClose={() => setEditing(null)} />
       <ZoneStatusDialog zone={toggling} onClose={() => setToggling(null)} />
-      <AreaImportDialog open={importing} onClose={() => setImporting(false)} />
+      <AreaBundleDialog
+        open={bundling}
+        onClose={() => setBundling(false)}
+        // After success: show the bundle's governorate with no search, so the new roots are visible (rows open expanded).
+        onCreated={(id) => { setGovernorateId(id); setQ(''); }}
+      />
     </>
   );
 }

@@ -3,12 +3,17 @@ import { useAppStore, type CaptainInput } from '@/app/state';
 import type { Captain } from '@/domain/types';
 import { PHONE_ERROR, isValidPhone } from '@/domain/phone';
 import { AccountCredentialsFields, credentialFieldErrors, credentialFieldOf } from '../AccountCredentialsFields';
+import { CaptainPasswordReset } from './CaptainPasswordReset';
 import { Button, Dialog, Field, FormRow, FormSection, Input, PhoneField, PHONE_HINT } from '@/shared/components/ui';
 import { reportResult } from '@/shared/components/toast';
 
 const EMPTY: CaptainInput = { fullName: '', phone: '', username: '', password: '' };
 
-/** Add / edit a Captain: name, phone and demo credentials only (no vehicle data). */
+/**
+ * Add / edit a Captain (no vehicle data). Create asks for username + password. Edit changes name,
+ * phone and username only: the stored password is never loaded into form state, and resetting it is
+ * the separate «إعادة تعيين كلمة المرور» action (owner request 2026-12-02).
+ */
 export function CaptainFormDialog({ captain, onClose }: { captain: Captain | 'new' | null; onClose: () => void }) {
   const createCaptain = useAppStore((s) => s.createCaptain);
   const updateCaptain = useAppStore((s) => s.updateCaptain);
@@ -24,7 +29,8 @@ export function CaptainFormDialog({ captain, onClose }: { captain: Captain | 'ne
   const set = (k: keyof CaptainInput, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   useEffect(() => {
-    setForm(captain === 'new' || !captain ? EMPTY : { fullName: captain.fullName, phone: captain.phone, username: captain.username, password: captain.password });
+    // Never copy captain.password into form state; edit mode keeps an empty, unused password.
+    setForm(captain === 'new' || !captain ? EMPTY : { fullName: captain.fullName, phone: captain.phone, username: captain.username, password: '' });
     setErrors({});
   }, [captain]);
 
@@ -33,14 +39,15 @@ export function CaptainFormDialog({ captain, onClose }: { captain: Captain | 'ne
     if (!form.fullName.trim()) e.fullName = 'الاسم الكامل مطلوب';
     if (!form.phone.trim()) e.phone = 'رقم الهاتف مطلوب';
     else if (!isValidPhone(form.phone)) e.phone = PHONE_ERROR;
-    const creds = credentialFieldErrors(form);
+    const isNew = captain === 'new';
+    const creds = credentialFieldErrors(isNew ? form : { ...form, password: 'unchanged' });
     if (creds.username) e.username = creds.username;
-    if (creds.password) e.password = creds.password;
+    if (isNew && creds.password) e.password = creds.password;
     setErrors(e);
     if (Object.keys(e).length) return setInvalidAttempt((n) => n + 1);
     if (submitting) return;
     setSubmitting(true);
-    const result = captain === 'new' ? createCaptain(form) : updateCaptain((captain as Captain).id, form);
+    const result = isNew ? createCaptain(form) : updateCaptain((captain as Captain).id, { fullName: form.fullName, phone: form.phone, username: form.username });
     setSubmitting(false);
     const field = !result.ok ? credentialFieldOf(result.code) : null;
     if (!result.ok && field) {
@@ -76,11 +83,13 @@ export function CaptainFormDialog({ captain, onClose }: { captain: Captain | 'ne
         </FormSection>
         <AccountCredentialsFields
           idPrefix="captain"
+          withPassword={captain === 'new'}
           username={form.username}
           password={form.password}
           errors={{ username: errors.username, password: errors.password }}
           onChange={(patch) => { setForm((f) => ({ ...f, ...patch })); setErrors((er) => ({ ...er, ...(patch.username !== undefined ? { username: '' } : { password: '' }) })); }}
         />
+        {captain && captain !== 'new' && <CaptainPasswordReset captain={captain} />}
       </div>
     </Dialog>
   );

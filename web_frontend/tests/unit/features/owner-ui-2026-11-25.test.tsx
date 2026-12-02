@@ -72,7 +72,8 @@ describe('6 · «مسار توصيل جديد» is gone from مناطق التو
     expect(screen.queryByRole('button', { name: /مسار توصيل جديد/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/مسارات التوصيل/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'منطقة جديدة' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'استيراد مناطق' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'إضافة حزمة مناطق' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'استيراد مناطق' })).not.toBeInTheDocument();
   });
 });
 

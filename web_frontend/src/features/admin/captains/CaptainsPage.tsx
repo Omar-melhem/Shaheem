@@ -124,7 +124,13 @@ export function CaptainsPage() {
                     {c.lastLocation && <p className="mt-0.5 text-[11px] text-ink-muted">{formatRelative(c.lastLocation.recordedAt, now)}</p>}
                   </td>
                   <td className={cn('whitespace-nowrap px-4 py-3 font-bold', v.balance < 0 && 'text-red-700')}>{formatMoney(v.balance)}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-xs">{c.rating ? `${'★'.repeat(c.rating)}${'☆'.repeat(5 - c.rating)}` : <span className="text-ink-muted">—</span>}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-xs">{c.rating !== undefined ? (
+                      // 0 is a real rating (owner 2026-12-02): show the number beside the stars.
+                      <span aria-label={`التقييم ${c.rating} من 5`}>
+                        <span aria-hidden>{'★'.repeat(Math.round(c.rating))}{'☆'.repeat(5 - Math.round(c.rating))}</span>{' '}
+                        <span dir="ltr" className="font-bold">{c.rating}/5</span>
+                      </span>
+                    ) : <span className="text-ink-muted">لم يُقيَّم</span>}</td>
                   <td className="px-4 py-3">{orders.filter((o) => o.captainId === c.id && o.status === 'delivered').length}</td>
                   <RowActions>
                     <IconAction icon={<Eye />} label="عرض التفاصيل" onClick={() => setDetailId(c.id)} />

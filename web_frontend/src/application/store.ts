@@ -38,6 +38,7 @@ import { ORDER_TOTAL_ERROR, isValidOrderTotal } from '@/domain/orderTotal';
 import { resolveZoneFee } from './queries';
 import { isUnchangedLegacyLocation, pickupAddressLabel, pickupLocationError } from './merchantLocation';
 import { previewPricingCopy, type PricingCopyMode } from './pricingCopy';
+import { planAreaBundle, type BundleDraft } from './areaBundle';
 import { captainActiveOrder, captainBalance, captainDeliveryStats, captainEligibility, eligibleCaptains } from './captainQueries';
 import { pushAlert, transition, uid, withdrawPendingOffers } from './orderMutations';
 import { afterOfferResolved, startPublicDispatch } from './dispatchRounds';
@@ -116,6 +117,11 @@ const withGovernorate = (areas: ServiceArea[], input: MerchantInput) => ({
   governorateId: input.governorateId ?? areas.find((a) => a.id === input.areaId)?.governorateId ?? null,
 });
 export type CaptainInput = Pick<Captain, 'fullName' | 'phone' | 'username' | 'password'>;
+/**
+ * Ordinary profile edit (owner request 2026-12-02): name, phone and username only. The password is
+ * never loaded into or sent by this form; changing it is the separate, audited reset action.
+ */
+export type CaptainProfileInput = Pick<Captain, 'fullName' | 'phone' | 'username'>;
 
 export { DEMO_ADMIN };
 
@@ -154,7 +160,7 @@ function zoneParent(data: AppData, input: ZoneInput): { parent: ServiceArea | nu
   if (!input.parentId) return { parent: null };
   const parent = data.areas.find((a) => a.id === input.parentId);
   if (!parent) return 'المنطقة الأم غير موجودة';
-  if (parent.parentId) return 'لا يمكن إضافة قسم داخل قسم — اختر منطقة رئيسية';
+  if (parent.parentId) return 'لا يمكن إضافة تفرع داخل تفرع — اختر منطقة رئيسية';
   return { parent };
 }
 
@@ -183,13 +189,19 @@ interface Actions {
   setMerchantStatus: (id: ID, active: boolean) => Result;
 
   createCaptain: (input: CaptainInput) => Result<ID>;
-  updateCaptain: (id: ID, input: CaptainInput) => Result;
+  updateCaptain: (id: ID, input: CaptainProfileInput) => Result;
   setCaptainStatus: (id: ID, active: boolean) => Result;
   rateCaptain: (id: ID, rating: number | undefined, notes: string) => Result;
 
   createZone: (input: ZoneInput) => Result<ID>;
   updateZone: (id: ID, patch: Partial<Omit<ZoneInput, 'parentId'>>) => Result;
   importAreas: (input: AreaImportInput) => Result<{ created: number; skipped: number }>;
+  /**
+   * Commits a reviewed «حزمة مناطق». Re-plans against the current catalogue inside the same update:
+   * any error, or an outcome different from the confirmed `expectedFingerprint`, writes nothing and
+   * returns code `invalid` / `plan_changed` so the review is shown again. All-or-nothing.
+   */
+  createAreaBundle: (draft: BundleDraft, expectedFingerprint: string) => Result<{ createdRoots: number; createdChildren: number; reused: number; createdIds: ID[] }>;
   setMerchantCoverage: (merchantId: ID, areaIds: ID[], enabled: boolean) => Result<{ changed: number }>;
   setServiceAreaStatus: (id: ID, active: boolean) => Result;
 
@@ -384,9 +396,12 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             if (!c) return fail('الكابتن غير موجود');
             if (!input.fullName.trim() || !input.phone.trim()) return fail('الاسم ورقم الهاتف مطلوبان');
             if (!isValidPhone(input.phone)) return fail(PHONE_ERROR);
-            const credErr = credentialsFailure(d, input, id);
-            if (credErr) return credErr;
-            Object.assign(c, { ...input, username: normalizeUsername(input.username), phone: normalizePhone(input.phone) });
+            // Same username rules as create; the stored password is left exactly as it is.
+            if (!isValidUsername(input.username)) return fail(USERNAME_INVALID, { code: 'username_invalid' });
+            if (isUsernameTaken(d, input.username, id)) return fail(USERNAME_TAKEN, { code: 'username_taken' });
+            c.fullName = input.fullName;
+            c.phone = normalizePhone(input.phone);
+            c.username = normalizeUsername(input.username);
             return done;
           }),
         setCaptainStatus: (id, active) =>
@@ -412,11 +427,19 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             if (!c) return fail('الكابتن غير موجود');
             if (rating !== undefined && !(Number.isFinite(rating) && rating >= 0 && rating <= 5)) return fail('التقييم يجب أن يكون بين 0 و5');
             const previous = c.rating;
-            c.rating = rating;
-            c.adminNotes = notes.trim() || undefined;
-            // Audit only the rating value (before/after, actor, time) — notes stay internal and are never copied.
+            const previousNotes = c.adminNotes;
+            const nextNotes = notes.trim() || undefined;
+            // Rating metadata describes the last real rating change; a notes-only edit never touches it.
             if (previous !== rating) {
+              c.rating = rating;
+              c.ratedAt = rating === undefined ? undefined : now;
+              c.ratedBy = rating === undefined ? undefined : ADMIN_ACTOR.name;
               d.adminAudit.unshift({ id: uid('au'), kind: 'captain_rating', targetId: c.id, targetName: c.fullName, previous, next: rating, actor: ADMIN_ACTOR, at: now });
+            }
+            if (previousNotes !== nextNotes) {
+              c.adminNotes = nextNotes;
+              // The fact that notes changed is audited; their text is never copied.
+              d.adminAudit.unshift({ id: uid('au'), kind: 'captain_notes', targetId: c.id, targetName: c.fullName, actor: ADMIN_ACTOR, at: now });
             }
             return done;
           }),
@@ -429,10 +452,10 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             const { parent } = parentCheck;
             const input = parent ? { ...raw, governorateId: parent.governorateId } : raw;
             if (!isGovernorateId(input.governorateId)) return fail('اختر المحافظة أولاً');
-            if (!input.name.trim()) return fail(parent ? 'اسم القسم مطلوب' : 'اسم المنطقة مطلوب');
+            if (!input.name.trim()) return fail(parent ? 'اسم التفرع مطلوب' : 'اسم المنطقة مطلوب');
             const aliases = input.aliases.map((a) => a.trim()).filter(Boolean);
             const dup = duplicateZone(d, { ...input, aliases });
-            if (dup) return fail(`يوجد ${parent ? 'قسم' : 'منطقة'} بنفس الاسم أو الاسم البديل في نفس المكان: «${dup.name}»`);
+            if (dup) return fail(`يوجد ${parent ? 'تفرع' : 'منطقة'} بنفس الاسم أو الاسم البديل في نفس المكان: «${dup.name}»`);
             const id = uid('a');
             d.areas.push({ id, governorateId: input.governorateId, parentId: parent?.id ?? null, name: input.name.trim(), aliases, notes: input.notes?.trim() || undefined, polygon: [], status: 'active', createdAt: now, updatedAt: now });
             return ok(id);
@@ -443,9 +466,9 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             if (!a) return fail('المنطقة غير موجودة');
             if (patch.name !== undefined && !patch.name.trim()) return fail('اسم المنطقة مطلوب');
             const moving = patch.governorateId !== undefined && patch.governorateId !== a.governorateId;
-            if (a.parentId && moving) return fail('التقسيم يتبع محافظة منطقته الأم');
+            if (a.parentId && moving) return fail('التفرع يتبع محافظة منطقته الأم');
             if (patch.governorateId !== undefined && !isGovernorateId(patch.governorateId)) return fail('اختر المحافظة');
-            if (moving && d.areas.some((x) => x.parentId === id)) return fail('لا يمكن نقل منطقة لها تقسيمات إلى محافظة أخرى');
+            if (moving && d.areas.some((x) => x.parentId === id)) return fail('لا يمكن نقل منطقة لها تفرعات إلى محافظة أخرى');
             if (moving && d.merchants.some((m) => m.areaId === id)) return fail('لا يمكن نقل منطقة مرتبطة بمواقع تجار إلى محافظة أخرى');
             if (patch.governorateId && patch.governorateId !== a.governorateId && d.routes.some((r) => r.originAreaId === id || r.destinationAreaId === id)) {
               return fail('لا يمكن نقل منطقة مرتبطة بمسارات توصيل إلى محافظة أخرى — احذف مساراتها أولاً');
@@ -475,7 +498,7 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
             if (!isGovernorateId(governorateId)) return fail('اختر المحافظة أولاً');
             const rows = lines.split('\n').map((l) => l.split(/\s*[/›>]\s*/).map((x) => x.trim()).filter(Boolean)).filter((r) => r.length > 0);
             if (rows.length === 0) return fail('اكتب اسم منطقة واحدة على الأقل');
-            if (rows.some((r) => r.length > 2)) return fail('مستويان كحد أقصى في السطر: «منطقة» أو «منطقة / قسم»');
+            if (rows.some((r) => r.length > 2)) return fail('مستويان كحد أقصى في السطر: «منطقة» أو «منطقة / تفرع»');
             let created = 0;
             let skipped = 0;
             const ensure = (name: string, parentId: ID | null): ID => {
@@ -491,6 +514,27 @@ export const createApplicationStore = (createSeedData: () => AppData, repository
               if (subName) ensure(subName, areaId);
             }
             return ok({ created, skipped });
+          }),
+
+        createAreaBundle: (draft, expectedFingerprint) =>
+          run((d, now) => {
+            const plan = planAreaBundle(d.areas, draft, isGovernorateId);
+            if (plan.errors > 0) return fail('راجع الأخطاء في الحزمة قبل الإنشاء', { code: 'invalid' });
+            if (plan.newRoots + plan.newChildren === 0) return fail('كل ما في الحزمة موجود مسبقاً — لا يوجد ما يُنشأ', { code: 'invalid' });
+            if (plan.fingerprint !== expectedFingerprint) return fail('تغيّرت المناطق منذ المراجعة — راجع الملخص المحدّث ثم أكّد مجدداً', { code: 'plan_changed' });
+            const createdIds: ID[] = [];
+            const add = (name: string, aliases: string[], notes: string | undefined, parentId: ID | null) => {
+              const id = uid('a');
+              d.areas.push({ id, governorateId: draft.governorateId, parentId, name, aliases, notes, polygon: [], status: 'active', createdAt: now, updatedAt: now });
+              createdIds.push(id);
+              return id;
+            };
+            for (const root of plan.roots) {
+              const rootId = root.existingId ?? add(root.name, root.aliases, root.notes, null);
+              for (const child of root.children) if (child.status === 'new') add(child.name, child.aliases, child.notes, rootId);
+            }
+            d.adminAudit.unshift({ id: uid('au'), kind: 'area_bundle', governorateId: draft.governorateId, createdRoots: plan.newRoots, createdChildren: plan.newChildren, reused: plan.reused, actor: ADMIN_ACTOR, at: now });
+            return ok({ createdRoots: plan.newRoots, createdChildren: plan.newChildren, reused: plan.reused, createdIds });
           }),
 
         // Coverage is separate from price: enabling a destination never invents a fee (CR v1.4 §2).
