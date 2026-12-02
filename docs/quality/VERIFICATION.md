@@ -2,7 +2,7 @@
 
 Record actual runs only, with the date, the command and the result. Planned checks are labelled as planned.
 
-## 2026-12-02 — decision alignment (branch `feat/decision-alignment-2026-12-02`)
+## 2026-12-02 — decision alignment (branch `merge/yousef-omar`)
 
 Environment: macOS (Darwin 25.6), Node v24.14.1, Flutter SDK as installed locally.
 

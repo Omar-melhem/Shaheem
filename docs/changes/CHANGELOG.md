@@ -4,7 +4,7 @@ Every change records: what changed, the decision (if any), the owning document, 
 
 ## 2026-12-02 — owner decision alignment (D-A84–D-A99)
 
-Branch `feat/decision-alignment-2026-12-02`; not pushed, not merged, not deployed.
+Branch `merge/yousef-omar`; not pushed, not merged, not deployed.
 
 **Web (`web_frontend/`)** — commits `362bbc5`, `8617b8c`
 - No commission hold; resulting-balance recharge cap (5.000 JOD) with headroom; demo wallet threshold removed (saved key dropped by migration); lifetime net earnings with missing-snapshot handling.

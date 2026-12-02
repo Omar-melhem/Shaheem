@@ -2,7 +2,7 @@
 
 Source: owner assignment *"Prompt إلى Claude — توحيد قرارات SHAHM"* dated 2026-12-02 (Asia/Amman), with the R2 references in [`../database/baseline-R2-2026-12-01/`](../database/baseline-R2-2026-12-01/). Decision IDs are registered in the existing approvals register, [`mobile_frontend/docs/decisions/ARCHITECTURAL_DECISIONS.md` §1.6](../../mobile_frontend/docs/decisions/ARCHITECTURAL_DECISIONS.md) (D-A84–D-A99, D-P44–D-P53). This file is the per-decision implementation matrix; it is not a second approvals register.
 
-Checked against branch `feat/decision-alignment-2026-12-02` (created from `merge/yousef-omar` @ `1dd73f6`) on 2026-12-02. "Web" = the React prototype (`web_frontend/`, browser store standing in for a backend). "Flutter" = `mobile_frontend/`. **No backend or database exists**, so every server guarantee below is a documented contract, not a tested fact.
+Checked against branch `merge/yousef-omar` (work started from `1dd73f6`) on 2026-12-02. "Web" = the React prototype (`web_frontend/`, browser store standing in for a backend). "Flutter" = `mobile_frontend/`. **No backend or database exists**, so every server guarantee below is a documented contract, not a tested fact.
 
 Status legend: **Implemented** (code + tests in this task) · **Already aligned** (verified present before this task) · **Partial** (named remainder) · **Not implemented** (reason) · **Blocked** (needs a decision or a backend).
 

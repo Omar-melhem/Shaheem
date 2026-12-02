@@ -40,7 +40,7 @@ schema; Terms and Privacy Policy URLs.
 
 ### 0.4 Project-wide alignment (2026-12-02, D-A84–D-A99) — current
 
-Branch `feat/decision-alignment-2026-12-02` (from `merge/yousef-omar` @ `1dd73f6`). Details per decision: [`../../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md`](../../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md).
+Branch `merge/yousef-omar` (from `1dd73f6`). Details per decision: [`../../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md`](../../../docs/decisions/IMPLEMENTATION_ALIGNMENT.md).
 
 | Area | Flutter | Web / backend / database (details in root `docs/`) |
 |---|---|---|

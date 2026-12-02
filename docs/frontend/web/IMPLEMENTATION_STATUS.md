@@ -1,6 +1,6 @@
 # Web implementation status (2026-12-02)
 
-Branch `feat/decision-alignment-2026-12-02`. Verification: `npm test` → **660 passed** (baseline before the task: 647); `npm run build` (tsc incl. tests + vite) → passed. Coverage gate not re-run in this task (see [`../../quality/VERIFICATION.md`](../../quality/VERIFICATION.md)).
+Branch `merge/yousef-omar`. Verification: `npm test` → **660 passed** (baseline before the task: 647); `npm run build` (tsc incl. tests + vite) → passed. Coverage gate not re-run in this task (see [`../../quality/VERIFICATION.md`](../../quality/VERIFICATION.md)).
 
 ## Changed on 2026-12-02
 
