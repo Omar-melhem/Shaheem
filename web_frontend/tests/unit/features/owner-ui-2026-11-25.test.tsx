@@ -71,9 +71,19 @@ describe('6 · «مسار توصيل جديد» is gone from مناطق التو
     inRouter(<ServiceAreasPage />);
     expect(screen.queryByRole('button', { name: /مسار توصيل جديد/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/مسارات التوصيل/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'منطقة جديدة' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'إضافة حزمة مناطق' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'استيراد مناطق' })).not.toBeInTheDocument();
+  });
+
+  it('«إضافة حزمة مناطق» is the only add action (owner 2026-12-02): no «منطقة جديدة», maroon on hover', async () => {
+    inRouter(<ServiceAreasPage />);
+    expect(screen.queryByRole('button', { name: 'منطقة جديدة' })).not.toBeInTheDocument();
+    const bundle = screen.getByRole('button', { name: 'إضافة حزمة مناطق' });
+    expect(bundle.parentElement!.querySelectorAll('button')).toHaveLength(1);
+    expect(bundle.className).toContain('enabled:hover:bg-primary');
+    expect(bundle.className).toContain('enabled:hover:text-white');
+    await userEvent.click(bundle);
+    expect(screen.getByRole('dialog')).toBeInTheDocument(); // the existing bundle flow opens
   });
 });
 

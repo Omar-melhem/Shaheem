@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ListPlus, Plus, Shapes } from 'lucide-react';
+import { ListPlus, Shapes } from 'lucide-react';
 import { useAppStore } from '@/app/state';
 import type { ServiceArea } from '@/domain/types';
 import { governorateName } from '@/domain/governorates';
@@ -15,7 +15,8 @@ import { AreaTreeTable } from './AreaTreeTable';
 /**
  * Region catalogue (owner 2026-12-02, D-A94): Governorate → Area → optional subdivision («تفرع»),
  * managed by name with no map or boundary anywhere on this page. Several areas are added at once
- * with «إضافة حزمة مناطق» (D-A100, reviewed before writing). Routes saved earlier are listed below; new
+ * with «إضافة حزمة مناطق» (D-A100, reviewed before writing) — the page's only add action (owner 2026-12-02:
+ * «منطقة جديدة» removed; subdivisions are still added and areas edited from the table). Routes saved earlier are listed below; new
  * routes are no longer created here (owner, 2026-11-25).
  */
 export function ServiceAreasPage() {
@@ -43,12 +44,7 @@ export function ServiceAreasPage() {
       <PageHeader
         title="مناطق التوصيل"
         description="المحافظة / المنطقة / التفرع. تُدار بالأسماء يدوياً، ولكل منطقة وتفرع تغطية وسعر مستقلان لكل تاجر من «أسعار التجار»."
-        actions={
-          <>
-            <Button variant="outline" icon={<ListPlus className="h-4 w-4" />} onClick={() => setBundling(true)}>إضافة حزمة مناطق</Button>
-            <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ mode: 'new' })}>منطقة جديدة</Button>
-          </>
-        }
+        actions={<Button variant="outline-primary" icon={<ListPlus className="h-4 w-4" />} onClick={() => setBundling(true)}>إضافة حزمة مناطق</Button>}
       />
 
       <div className="space-y-6">
