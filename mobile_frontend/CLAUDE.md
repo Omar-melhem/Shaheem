@@ -53,6 +53,13 @@ listed for your task before implementing anything.**
    reference and the single approvals register. Record every change in the
    owning document, `docs/project/PROJECT_STATUS.md` and
    `../docs/changes/CHANGELOG.md` in the same task.
+9. **Standing documentation workflow (D-A102, owner 2026-12-02):** before
+   every behaviour-changing task read `../docs/README.md`, the owning docs,
+   the approvals register and this file (current files, not memory). Record
+   every owner rule change in the register in the same task (date, source,
+   previous rule, new rule, scope, superseded IDs). Save one dated task record
+   per task under `../docs/changes/` and link it from the changelog. Database
+   changes also sync the editable ERD in `../docs/database/erd/`.
 
 ## 3. Tech stack
 

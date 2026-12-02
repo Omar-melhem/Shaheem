@@ -110,3 +110,23 @@ describe('createAreaBundle (one update, all or nothing)', () => {
     valueOf(s.state().createAreaBundle(d, fresh.fingerprint));
   });
 });
+
+describe('subdivisions and renames keep pricing and history independent', () => {
+  it('a new subdivision under a covered, priced parent inherits neither coverage nor price', () => {
+    const s = newStore();
+    expect(s.state().coverage.some((c) => c.areaId === 'a-khalda')).toBe(true);
+    const d = draft([root('خلدا', ['الحي الغربي'])]);
+    const { createdIds } = valueOf(s.state().createAreaBundle(d, plan(s, d).fingerprint));
+    expect(s.state().coverage.some((c) => c.areaId === createdIds[0])).toBe(false);
+    expect(s.state().prices.some((p) => p.areaId === createdIds[0])).toBe(false);
+  });
+
+  it('renaming an area keeps its ID, references and order snapshots', () => {
+    const s = newStore();
+    const orders = s.state().orders.filter((o) => o.areaId === 'a-khalda').map((o) => JSON.stringify(o.destination));
+    valueOf(s.state().updateZone('a-khalda', { name: 'خلدا الجديدة' }));
+    expect(s.state().areas.find((a) => a.id === 'a-khalda')?.name).toBe('خلدا الجديدة');
+    expect(s.state().coverage.some((c) => c.areaId === 'a-khalda')).toBe(true);
+    expect(s.state().orders.filter((o) => o.areaId === 'a-khalda').map((o) => JSON.stringify(o.destination))).toEqual(orders);
+  });
+});

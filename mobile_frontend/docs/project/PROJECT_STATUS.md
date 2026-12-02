@@ -48,11 +48,23 @@ Branch `merge/yousef-omar` (from `1dd73f6`). Details per decision: [`../../../do
 | «وصلت للمتجر» | **Implemented:** `ArriveAtPickup` use case, `OrderWorkflowRepository.arriveAtPickup` (placeholder = not configured; demo = idempotent), `ActiveOrder.pickupArrivedAt`, Cubit guard (pickup only after arrival), pickup-view button, ARB keys `pickupArriveAction`/`pickupArrivedNote` | Web store + Captain simulator; proposed server command |
 | Decline/reject | **Removed:** `DeclineOrderOffer`, `OrderOfferRepository.declineOffer`, `PendingOffersCubit.decline`/`onDeclineConfirmed`, `PendingOffersMessage.declined`, `offersDeclinedMessage`, demo/preview decline. Declined **history** kept read-only | Web `rejectOffer` + «رفض» removed |
 | Earnings | Entity/card document the decided net formula; value shown when the server sends it (D-A84) | Web computes net with missing-snapshot → unavailable |
-| Rating | Source documented (Admin current rating, D-A86); entity shape average+count kept until a contract (follow-up F-2) | Web audit + Captain visibility |
+| Rating | **Implemented 2026-12-02 (`c0f0493`):** `CaptainRating({value, ratedAt})` = the Admin's current value; 0, «not rated yet» and a failed read are distinct; no average, no count (`profileRatingCount` removed); demo fixture `{value: 4.5, rated_at}` | Web audit + Captain visibility; 0 shown `0/5` (D-A101) |
 | Scheduled commitments | **Not implemented** (no read model/screen; F-3) | Web implemented |
 | Wallet, cancellation, dispatch, privacy | Unchanged in Flutter (already aligned / not Flutter surfaces) | Web implemented; see root docs |
 
 **Verification (2026-12-02):** `flutter gen-l10n` OK; `dart format` on `lib`/`test` changed only touched files; `flutter analyze` → **No issues found**; `flutter test` → **1,070 passed, 0 failed** (baseline before the task: 1,079 passed; −11 decline-only tests, +2 arrival Cubit tests, demo tests adapted). No device/simulator run, no backend.
+
+### 0.5 Area bundles and Captain admin actions (2026-12-02, D-A100–D-A102) — current
+
+Task record: [`../../../docs/changes/2026-12-02-areas-and-captains.md`](../../../docs/changes/2026-12-02-areas-and-captains.md). Register §1.7.
+
+| Area | Flutter impact | Web / database |
+|---|---|---|
+| «إضافة حزمة مناطق» (D-A100) | None — the Captain app has no area management | Implemented and verified at runtime; R3 editable ERD at [`../../../docs/database/erd/`](../../../docs/database/erd/README.md) (+0 columns) |
+| Captain admin actions (D-A101) | Read side only: the rating the app shows may now be 0 (already handled as a valid value since `c0f0493`); Admin notes never reach the app | Profile-only edit, separate password reset, rating 0, rating metadata, truthful status dialog |
+| Documentation workflow (D-A102) | `mobile_frontend/CLAUDE.md` rule 9 | Also in `web_frontend/CLAUDE.md` and `docs/README.md` |
+
+**Verification (2026-12-02, this task):** no Flutter code changed; `flutter analyze` → No issues found; `flutter test` → **1,069 passed**. Runtime: the demo build launches on the iOS Simulator (`docs/quality/evidence/2026-12-02/flutter/01-launch.png`); interactive device checks were not possible from the session.
 
 ### 0.1 Audit remediation (2026-11-22, D-A80) — current
 

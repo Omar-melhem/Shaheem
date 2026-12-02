@@ -9,11 +9,12 @@ There is **one approvals register**: [`mobile_frontend/docs/decisions/ARCHITECTU
 | What is still undecided and what it blocks | [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) |
 | Current business rules in prose | [`mobile_frontend/docs/project/PRODUCT_OVERVIEW.md`](../../mobile_frontend/docs/project/PRODUCT_OVERVIEW.md) |
 | Web prototype's own rule list | [`web_frontend/CLAUDE.md`](../../web_frontend/CLAUDE.md) (updated to 2026-12-02) |
+| Current editable ERD (R3) | [`../database/erd/`](../database/erd/README.md) |
 | R2 database decisions (baseline input) | [`../database/baseline-R2-2026-12-01/DECISIONS_AND_SCOPE_R2.txt`](../database/baseline-R2-2026-12-01/DECISIONS_AND_SCOPE_R2.txt) |
 
 ## Precedence
 
-1. The latest explicit owner decision, within its stated scope (currently the 2026-12-02 assignment → register §1.6).
+1. The latest explicit owner decision, within its stated scope (currently the 2026-12-02 assignments → register §1.7, then §1.6).
 2. Earlier approvals that it did not supersede (register §1.5 back to §1).
 3. Code and screenshots show what exists; they never cancel a newer decision.
 4. Proposals, prototype assumptions and R2 technical details are not approvals.
@@ -35,3 +36,6 @@ A file's modification date alone never decides precedence. Superseded rows keep 
 | Web: recharge ≤ 5 JOD per transaction | Resulting balance ≤ 5 JOD (D-A75, D-A84 note) |
 | Web: no customer-name field | Optional name and delivery notes (D-A88) |
 | 90-day refresh inactivity (D-A53) | "One month", fixed vs sliding open (D-P44) |
+| Textarea / «منطقة / تقسيم» area import (D-A95 clause) | «إضافة حزمة مناطق» with review before writing (D-A100) |
+| Captain edit form pre-filled the password | Profile-only edit + separate «إعادة تعيين كلمة المرور» (D-A101) |
+| D-A99 documentation duty | Standing workflow: read docs first, record rule changes, one dated task record per task (D-A102) |

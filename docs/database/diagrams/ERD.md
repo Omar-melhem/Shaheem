@@ -1,6 +1,6 @@
 # ERD (text, maintainable)
 
-> Proposed design (R2 baseline, 2026-12-01). Generated from the baseline JSON; edit the JSON-derived docs and this file together. The editable draw.io original is [`../baseline-R2-2026-12-01/SHAHM_DATABASE_ERD_2026-12-01_R2.drawio`](../baseline-R2-2026-12-01/SHAHM_DATABASE_ERD_2026-12-01_R2.drawio) (baseline only — it does not show the 2026-12-02 column additions). Arrows are FKs; **none implies ON DELETE CASCADE**.
+> Proposed design (R2 baseline, 2026-12-01). Generated from the baseline JSON; edit the JSON-derived docs and this file together. **The current editable diagram is [`../erd/SHAHM_DATABASE_ERD_2026-12-02_R3.drawio`](../erd/SHAHM_DATABASE_ERD_2026-12-02_R3.drawio) (R3)**, which includes the three 2026-12-02 columns shown here; the R2 original stays in `../baseline-R2-2026-12-01/` as history. Arrows are FKs; **none implies ON DELETE CASCADE**.
 
 ```mermaid
 erDiagram

@@ -119,6 +119,18 @@ describe('Captain admin dialogs', () => {
     expect(screen.getAllByText('لم يُقيَّم').length).toBeGreaterThan(0);
   });
 
+  it('the rating form can set a valid 0 and shows the numeric value', async () => {
+    const user = userEvent.setup();
+    const { CaptainRatingForm } = await import('@/features/admin/captains/CaptainRatingForm');
+    const omar = S().captains.find((c) => c.id === 'c-omar')!;
+    inRouter(<CaptainRatingForm captain={omar} />);
+    expect(screen.getByText('لم يُقيَّم بعد')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: '0 من 5' }));
+    expect(screen.getByText('0/5')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'حفظ التقييم' }));
+    expect(S().captains.find((c) => c.id === 'c-omar')?.rating).toBe(0);
+  });
+
   it('the status dialog explains the active-delivery guard truthfully', () => {
     const busy = S().captains.find((c) => c.id === 'c-samer')!; // on_the_way in the seed
     inRouter(<CaptainStatusDialog captain={busy} onClose={() => {}} />);

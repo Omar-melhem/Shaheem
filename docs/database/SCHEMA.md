@@ -1,6 +1,6 @@
 # Schema overview (proposed)
 
-**32 storage tables + 6 read models** — the R2 starting point, unchanged in count by the 2026-12-02 alignment (three columns were added, no table). The number is not a target: add a table only for a proven need.
+**32 storage tables + 6 read models** — the R2 starting point, unchanged in count by the 2026-12-02 alignment (three columns were added, no table). The editable ERD R3 in [`erd/`](erd/README.md) shows the same 32 + 6 and 63 FKs. The number is not a target: add a table only for a proven need.
 
 Schemas group responsibilities: `auth` (Identity, sessions, push channels), `accounts` (profiles, merchants, captains, pickup points), `reference` (governorates, areas, categories), `pricing` (coverage, prices), `tracking` (availability, latest location), `finance` (commission setting, wallets, recharges, ledger), `orders` (orders, assignments, events, scheduled commitments), `dispatch` (settings, attempts, batches, offers), `system` (idempotency, outbox, audit), `readmodels` (derived reads only — not tables, not materialized views by default).
 

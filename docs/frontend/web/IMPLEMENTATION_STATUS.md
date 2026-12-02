@@ -1,19 +1,26 @@
 # Web implementation status (2026-12-02)
 
-Branch `merge/yousef-omar`. Verification: `npm test` → **660 passed** (baseline before the task: 647); `npm run build` (tsc incl. tests + vite) → passed. Coverage gate not re-run in this task (see [`../../quality/VERIFICATION.md`](../../quality/VERIFICATION.md)).
+Branch `merge/yousef-omar` (fast-forwarded from `feat/area-bundles-2026-12-02`). Latest verification (2026-12-02): `npm run typecheck` passed; `npm test` → **672 passed**; `npm run build` passed; `npm run coverage` passed (95.86 / 93.31 / 96.16 / 97.71). Log: [`../../quality/VERIFICATION.md`](../../quality/VERIFICATION.md).
 
 ## Changed on 2026-12-02
 
-- Wallet: hold removed (`heldCommission`, «عمولة محجوزة», Captain hold line); resulting-balance recharge cap; headroom column; demo 2-JOD threshold removed (and dropped from saved data).
-- Captain simulator: no «رفض»; «وصلت للمتجر» before «تم الاستلام»; customer leg without map; optional customer name/notes; phone hint; wallet = balance + lifetime cards + 7-day debits; account shows the rating; scheduled commitments with «بدء الذهاب للاستلام».
-- Admin: cancel at any stage except delivered; scheduled orders confirmed as commitments; rating audit and approved visibility text; dispatch policy text 3/10 km.
-- Merchant: optional name/notes; first-name-only Captain; no Captain phone; cancel before arrival.
-- Tests: new `tests/unit/application/decisions-2026-12-02.test.ts`; superseded assertions updated in place.
+- Wallet: hold removed; resulting-balance recharge cap (≤ 5.000 JOD) with headroom; demo 2-JOD threshold removed; net lifetime earnings with missing-snapshot handling.
+- Captain simulator: no «رفض»; «وصلت للمتجر» before «تم الاستلام»; customer leg without map; optional customer name/notes; wallet = balance + lifetime cards + 7-day debits; account shows the rating (0 ≠ not rated); scheduled commitments with «بدء الذهاب للاستلام».
+- Admin:
+  - Cancel at any stage except delivered.
+  - Scheduled orders confirmed as commitments.
+  - Dispatch policy text 3/10 km.
+  - Areas: Governorate → Area → Subdivision with no City (`d905f2a`); «تفرع» wording; **«إضافة حزمة مناطق»** with review before writing (D-A100, `fe88bed`).
+  - Captains: edit without password, separate «إعادة تعيين كلمة المرور», rating 0 shown and settable, rating metadata only on value change, truthful status dialog (D-A101).
+- Merchant: optional name/notes; first-name-only Captain; no Captain phone; cancel before arrival; no customer pin (area only).
+- Tests: `decisions-2026-12-02.test.ts`, `area-bundle.test.ts`, `captain-admin-2026-12-02.test.ts`, `areas-captains-2026-12-02.test.tsx`; superseded assertions updated in place.
 
 ## Still prototype-only (needs the server)
 
-Atomic locks, authorization, idempotency across tabs/devices, real time/clock, SignalR privacy, push. localStorage is not a financial system.
+Atomic locks, authorization, idempotency across tabs/devices, real time/clock, SignalR privacy, push, password hashing. localStorage is not a financial system.
 
-## Follow-ups
+## Known gaps
 
-F-1 optional customer pin, F-4 City layer, F-5 pricing/coverage wording re-check, F-6 Admin-managed governorates — see [`../../decisions/IMPLEMENTATION_ALIGNMENT.md`](../../decisions/IMPLEMENTATION_ALIGNMENT.md#follow-ups-not-done-with-reason).
+- The Merchant edit form still pre-fills the stored password (same pattern the Captain form had); not in the 2026-12-02 request.
+- Closing the browser tab with an open bundle draft is not guarded (closing the dialog is).
+- F-3 (Flutter scheduled commitments) and F-6 (Admin-managed governorates) remain — see [`../../decisions/IMPLEMENTATION_ALIGNMENT.md`](../../decisions/IMPLEMENTATION_ALIGNMENT.md#follow-ups-not-done-with-reason).

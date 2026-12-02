@@ -25,6 +25,19 @@ R2 → this version, net: +3 columns, 0 tables.
 
 `DATA_DICTIONARY.md` and `diagrams/ERD.md` were generated from `baseline-R2-2026-12-01/schema_R2_REFERENCE.json` with the additions listed above (a small Python script run once in this task; the additions table lives in the script's `ADDITIONS` map). When the design changes, update the additions/JSON-derived content and the ERD together, then record the change here.
 
+## 2026-12-02 (later) — R3 editable ERD adopted; area bundles
+
+Source: owner handoff `SHAHM_AREAS_CAPTAINS_2026-12-02` (R3). Stored at [`erd/`](erd/README.md) (owner-designated location; checksums verified).
+
+| Change | Reason |
+|---|---|
+| **Adopted** `erd/SHAHM_DATABASE_ERD_2026-12-02_R3.drawio` as the current editable ERD | Owner designation; R2 stays as history |
+| **Reconciled, no change** — R3's three additions (`areas.aliases`, `areas.admin_notes`, `captains.admin_notes`) were already in this design | Not new business decisions; counts unchanged (32 + 6, 63 FKs, 302 fields) |
+| **Documented** «إضافة حزمة مناطق» (D-A100): ordinary `reference.areas` rows + one audit event; command idempotency via `idempotency_records` (`target_order_id = NULL`) and a plan fingerprint | No bundle table needed ([`BUSINESS_TRANSACTIONS.md`](BUSINESS_TRANSACTIONS.md)) |
+| **Clarified** `captains.rated_by_user_id` / `rated_at` change only when the rating value changes; a notes-only edit may write an audit event "notes changed" without the text | D-A101 |
+
+Net: +0 columns, 0 tables.
+
 ## Implementation status
 
 | Item | Status |

@@ -2,6 +2,28 @@
 
 Record actual runs only, with the date, the command and the result. Planned checks are labelled as planned.
 
+## 2026-12-02 — area bundles and Captain admin actions (task [`../changes/2026-12-02-areas-and-captains.md`](../changes/2026-12-02-areas-and-captains.md))
+
+| Scope | Command (directory) | Result | Notes |
+|---|---|---|---|
+| Web types | `npm run typecheck` (`web_frontend/`) | Passed | — |
+| Web tests | `npm test` | **672 passed** (37 files) | +`area-bundle.test.ts`, `captain-admin-2026-12-02.test.ts`, `areas-captains-2026-12-02.test.tsx`; `area-import.test.ts` removed with the feature |
+| Web build | `npm run build` | Passed | Chunk-size warning only (pre-existing) |
+| Web coverage | `npm run coverage` | **Passed** — 95.86 / 93.31 / 96.16 / 97.71 (stmt / branch / func / lines) | Floors in `vitest.config.ts` unchanged |
+| Web lint | — | **No lint script exists** | — |
+| Flutter | `flutter analyze`; `flutter test` (`mobile_frontend/`) | No issues; **1,069 passed** | No Flutter code changed in this task |
+| Web runtime | Vite on 127.0.0.1:5199 + isolated headless Chrome | Scenarios 16–33 as expected | Steps, expected and actual results: [`evidence/2026-12-02/README.md`](evidence/2026-12-02/README.md) — 375/768/1280/1920 px |
+| Flutter runtime | `flutter run` on the iOS Simulator (demo) | Launch only | No input can be sent to the simulator from this session |
+
+## 2026-12-02 — follow-up runtime review (F-1, F-2, F-4, F-5)
+
+| Scope | Command | Result |
+|---|---|---|
+| Web after `d905f2a`/`11e8ec8` | `npm test`; `npm run build`; `npm run coverage` | 645 passed; passed; passed (95.6 / 93.16 / 95.98 / 97.57) |
+| Flutter after `c0f0493` | `flutter analyze`; `flutter test` | No issues; 1,069 passed |
+| Web runtime | Isolated browser, port 5199 | Evidence 01–15 (import, Merchant with Governorate → Area, select-all without prices, independent subdivision price, copy pricing without coverage, new Captain unavailable at 0) |
+| Flutter runtime | iOS Simulator | Native launch screen (`evidence/2026-12-02/flutter/01-launch.png`) |
+
 ## 2026-12-02 — decision alignment (branch `merge/yousef-omar`)
 
 Environment: macOS (Darwin 25.6), Node v24.14.1, Flutter SDK as installed locally.
