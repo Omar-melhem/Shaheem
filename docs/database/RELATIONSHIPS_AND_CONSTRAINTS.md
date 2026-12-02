@@ -1,0 +1,104 @@
+# Relationships and constraints (proposed)
+
+Status: design only. Generated FK list from the R2 baseline (63 FKs) plus the constraints the 2026-12-02 decisions require. Wherever a constraint protects money or concurrency, a UI `disabled` button is never the only guard.
+
+## Delete / update policy
+
+- **Default for every FK: `ON DELETE RESTRICT` (or `NO ACTION`), `ON UPDATE NO ACTION`.** Keys are immutable UUIDs, so cascading updates are never needed.
+- **No `ON DELETE CASCADE` into money or history:** `finance.*`, `orders.*`, `dispatch.order_offers`, `system.audit_events` and `system.idempotency_records` are never deleted by deleting a parent. Accounts are deactivated (`is_active = false`), not deleted, until the retention policy (D-P50) is decided.
+- Audit-actor FKs (`*_by_user_id`, `actor_user_id`) are `RESTRICT`: an actor row cannot disappear while history points to it.
+- The only candidate for cascade is purely technical child data with no business meaning, e.g. `auth.refresh_tokens` → `auth.user_sessions` when a revoked session is purged by a retention job — and only once the retention policy exists.
+
+## Uniqueness and checks required by the decisions
+
+| Rule (decision) | Constraint |
+|---|---|
+| One live assignment per order (D-A91) | `UNIQUE (order_id) WHERE ended_at IS NULL` on `orders.order_assignments` |
+| One active trip per Captain; commitments excluded (D-A91, D-A92) | `UNIQUE (captain_user_id) WHERE ended_at IS NULL` on `orders.order_assignments` (commitments live in `scheduled_commitments`, so they never count) |
+| One active commitment per scheduled order; activated once (D-A92) | `UNIQUE (order_id) WHERE ended_at IS NULL AND activated_assignment_id IS NULL`; `UNIQUE (activated_assignment_id) WHERE activated_assignment_id IS NOT NULL` |
+| One commission debit per order (D-A84) | `UNIQUE (order_id) WHERE entry_type = 'commission_debit'` on `finance.wallet_entries`, plus `UNIQUE (financial_effect_id)` |
+| One credit per recharge (D-A84) | `UNIQUE (recharge_id) WHERE entry_type = 'recharge_credit'` |
+| Ledger sign rules | `CHECK` per `entry_type`: recharge > 0, commission ≤ 0, manual ≠ 0 |
+| Recharge amount positive | `CHECK (amount_fils > 0)`; the resulting-balance ceiling (≤ 5,000) is checked **inside the transaction** after locking the wallet row — not a table CHECK (existing over-cap balances must stay valid) |
+| Arrival set once (D-A90) | Application rule under the order row lock (`UPDATE … SET pickup_arrived_at = now() WHERE id = $1 AND pickup_arrived_at IS NULL`); never cleared by reassignment |
+| Commission snapshot pair | `CHECK ((commission_rate_bps_snapshot IS NULL) = (commission_amount_fils_snapshot IS NULL))`, amount ≤ `delivery_fee_fils` |
+| Delivery fee steps | `CHECK (delivery_fee_fils > 0 AND delivery_fee_fils % 500 = 0)` on prices; orders keep their snapshot |
+| Valid pickup point (D-A94) | `CHECK (NOT (ST_X(pickup_point::geometry) = 0 AND ST_Y(pickup_point::geometry) = 0))`; no containment check against any polygon |
+| Area hierarchy in one governorate | `UNIQUE (id, governorate_id)` + FK `(parent_area_id, governorate_id)` → `(id, governorate_id)`; `CHECK (parent_area_id <> id)`; depth limited to area → subdivision by the application |
+| Area name uniqueness (D-A95) | `UNIQUE (governorate_id, COALESCE(parent_area_id, '00000000-0000-0000-0000-000000000000'), normalized_name)` using a normalized generated column; aliases checked by the application against siblings |
+| Username unique across roles, case-insensitive (D-A97) | `UNIQUE (normalized_username)`; **permanent reservation after rename/delete is not achieved by this alone** (D-P45) |
+| One account per branch (D-A94) | `UNIQUE (user_id)` on `accounts.merchants`; `UNIQUE (merchant_id)` on `merchant_pickup_locations` |
+| Admin rating range (D-A86) | `CHECK (admin_rating IS NULL OR admin_rating BETWEEN 0 AND 5)`; `admin_rating`, `rated_by_user_id`, `rated_at` all NULL or all set |
+| Idempotency | `UNIQUE (actor_user_id, command_type, operation_key)` on `system.idempotency_records` |
+
+## Indexes worth creating with the tables
+
+`orders.orders (merchant_id, created_at DESC, id)` for keyset history; `orders.order_assignments (captain_user_id, ended_at)`; `orders.orders (delivered_at)` for Amman-day statistics; `finance.wallet_entries (wallet_id, created_at DESC)` for the 7-day debit window; GiST on `tracking.captain_latest_locations.position` and `merchant_pickup_locations.pickup_point`; `dispatch.order_offers (captain_user_id, status, expires_at)`; `system.outbox_messages (processed_at, next_attempt_at)`.
+
+## Foreign keys (R2, 63)
+
+| Child.column | → Parent | Optional | Unique | Audit actor |
+|---|---|---|---|---|
+| `auth.users.created_by_user_id` | `auth.users.id` | yes | no | yes |
+| `auth.user_roles.user_id` | `auth.users.id` | no | no | no |
+| `auth.user_roles.role_id` | `auth.roles.id` | no | no | no |
+| `auth.user_sessions.user_id` | `auth.users.id` | no | no | no |
+| `auth.refresh_tokens.session_id` | `auth.user_sessions.id` | no | no | no |
+| `auth.refresh_tokens.replaced_by_token_id` | `auth.refresh_tokens.id` | yes | no | no |
+| `accounts.user_profiles.user_id` | `auth.users.id` | no | yes | no |
+| `reference.areas.governorate_id` | `reference.governorates.id` | no | no | no |
+| `reference.areas.parent_area_id` | `reference.areas.id` | yes | no | no |
+| `pricing.merchant_area_prices.merchant_id` | `accounts.merchants.id` | no | no | no |
+| `pricing.merchant_area_prices.area_id` | `reference.areas.id` | no | no | no |
+| `pricing.merchant_area_prices.updated_by_user_id` | `auth.users.id` | no | no | yes |
+| `pricing.merchant_area_coverage.merchant_id` | `accounts.merchants.id` | no | no | no |
+| `pricing.merchant_area_coverage.area_id` | `reference.areas.id` | no | no | no |
+| `pricing.merchant_area_coverage.enabled_by_user_id` | `auth.users.id` | no | no | yes |
+| `accounts.merchants.user_id` | `auth.users.id` | no | yes | no |
+| `accounts.merchants.category_id` | `reference.merchant_categories.id` | no | no | no |
+| `accounts.merchants.created_by_user_id` | `auth.users.id` | no | no | yes |
+| `accounts.merchant_pickup_locations.merchant_id` | `accounts.merchants.id` | no | yes | no |
+| `accounts.merchant_pickup_locations.area_id` | `reference.areas.id` | no | no | no |
+| `accounts.merchant_pickup_locations.updated_by_user_id` | `auth.users.id` | no | no | yes |
+| `accounts.captains.user_id` | `accounts.user_profiles.user_id` | no | yes | no |
+| `accounts.captains.work_governorate_id` | `reference.governorates.id` | yes | no | no |
+| `accounts.captains.rated_by_user_id` | `auth.users.id` | yes | no | yes |
+| `tracking.captain_availability.captain_user_id` | `accounts.captains.user_id` | no | yes | no |
+| `tracking.captain_availability.changed_by_user_id` | `auth.users.id` | yes | no | no |
+| `tracking.captain_latest_locations.captain_user_id` | `accounts.captains.user_id` | no | yes | no |
+| `tracking.captain_latest_locations.session_id` | `auth.user_sessions.id` | no | no | no |
+| `auth.push_registrations.session_id` | `auth.user_sessions.id` | no | no | no |
+| `finance.commission_settings.updated_by_user_id` | `auth.users.id` | no | no | yes |
+| `orders.orders.merchant_id` | `accounts.merchants.id` | no | no | no |
+| `orders.orders.created_by_user_id` | `auth.users.id` | no | no | yes |
+| `orders.orders.pickup_location_id` | `accounts.merchant_pickup_locations.id` | no | no | no |
+| `orders.orders.destination_area_id` | `reference.areas.id` | no | no | no |
+| `orders.order_assignments.order_id` | `orders.orders.id` | no | no | no |
+| `orders.order_assignments.captain_user_id` | `accounts.captains.user_id` | no | no | no |
+| `orders.order_assignments.actor_user_id` | `auth.users.id` | yes | no | yes |
+| `orders.order_events.order_id` | `orders.orders.id` | no | no | no |
+| `orders.order_events.assignment_id` | `orders.order_assignments.id` | yes | no | no |
+| `orders.order_events.actor_user_id` | `auth.users.id` | yes | no | yes |
+| `orders.order_events.operation_id` | `system.idempotency_records.id` | yes | no | no |
+| `orders.scheduled_commitments.order_id` | `orders.orders.id` | no | no | no |
+| `orders.scheduled_commitments.captain_user_id` | `accounts.captains.user_id` | no | no | no |
+| `orders.scheduled_commitments.confirmed_by_user_id` | `auth.users.id` | no | no | yes |
+| `orders.scheduled_commitments.activated_assignment_id` | `orders.order_assignments.id` | yes | no | no |
+| `dispatch.settings.updated_by_user_id` | `auth.users.id` | no | no | yes |
+| `dispatch.attempts.order_id` | `orders.orders.id` | no | no | no |
+| `dispatch.batches.attempt_id` | `dispatch.attempts.id` | no | no | no |
+| `dispatch.order_offers.order_id` | `orders.orders.id` | no | no | no |
+| `dispatch.order_offers.captain_user_id` | `accounts.captains.user_id` | no | no | no |
+| `dispatch.order_offers.batch_id` | `dispatch.batches.id` | yes | no | no |
+| `finance.wallets.captain_user_id` | `accounts.captains.user_id` | no | yes | no |
+| `finance.wallet_recharges.wallet_id` | `finance.wallets.id` | no | no | no |
+| `finance.wallet_recharges.confirmed_by_user_id` | `auth.users.id` | no | no | yes |
+| `finance.wallet_entries.wallet_id` | `finance.wallets.id` | no | no | no |
+| `finance.wallet_entries.order_id` | `orders.orders.id` | yes | no | no |
+| `finance.wallet_entries.recharge_id` | `finance.wallet_recharges.id` | yes | no | no |
+| `finance.wallet_entries.actor_user_id` | `auth.users.id` | yes | no | yes |
+| `system.idempotency_records.actor_user_id` | `auth.users.id` | no | no | yes |
+| `system.idempotency_records.target_order_id` | `orders.orders.id` | yes | no | no |
+| `system.audit_events.actor_user_id` | `auth.users.id` | yes | no | yes |
+| `system.audit_events.subject_user_id` | `auth.users.id` | yes | no | yes |
+| `system.audit_events.session_id` | `auth.user_sessions.id` | yes | no | no |

@@ -1,0 +1,22 @@
+{
+  "schema": "shahm-demo-v1",
+  "demo_only": true,
+  "captain": {
+    "id": "demo-captain-001",
+    "role": "captain",
+    "display_name": "أحمد الشهم",
+    "username": "demo_captain",
+    "city": "عمّان",
+    "phone": "0700000100",
+    "profile_complete": true
+  },
+  "rating": {
+    "value": 4.5,
+    "rated_at": "2026-11-28T09:00:00Z"
+  },
+  "availability": {
+    "is_available": true,
+    "location_permission": "demo_simulated",
+    "notification_permission": "demo_simulated"
+  }
+}

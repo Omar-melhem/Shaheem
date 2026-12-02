@@ -1,0 +1,15 @@
+{
+  "status": "blocked",
+  "native_drawio_visual_review": false,
+  "attempts": [
+    {
+      "action": "start loopback preview HTTP server",
+      "result": "PermissionError: Operation not permitted (socket bind)"
+    },
+    {
+      "action": "open local OPEN_IN_DRAWIO.html in browser",
+      "result": "Browser URL policy rejected file://; allowed protocols HTTP/HTTPS"
+    }
+  ],
+  "fallback": "Completed XML, field, relationship, container geometry, dictionary and cross-page checks; no claim of native visual pass."
+}

@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-02",
+  "repository_head_observed": "d905f2a5919b133ba3a9a78415099a898760cfc1",
+  "inputs": {
+    "SHAHM_DATABASE_ERD_2026-12-01.drawio": {
+      "path": "/Users/yousef_hamdan/Desktop/SHAHM_DATABASE_ERD_2026-12-01.drawio",
+      "sha256": "dc8100fc5c068ee27a86ece30d2814b103083ee1fb3b7a81e53f0597fe9d6097"
+    },
+    "schema.json": {
+      "path": "/Users/yousef_hamdan/Documents/Codex/2026-11-16/https-chatgpt-com-g-g-p/outputs/SHAHM_ERD_2026-12-01_R2/schema.json",
+      "sha256": "14cb9b8f046a282c3231026373d3b49d32b1967039acea2f22866b5df312c9ef"
+    },
+    "build_drawio.py": {
+      "path": "/Users/yousef_hamdan/Documents/Codex/2026-11-16/https-chatgpt-com-g-g-p/outputs/SHAHM_ERD_2026-12-01_R2/build_drawio.py",
+      "sha256": "a878073d529f6d365b4f9cd0b4832f75ae222891dc9caceb683b37b840e667c7"
+    }
+  }
+}

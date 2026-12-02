@@ -1,0 +1,29 @@
+# SHAHM | شهم — project documentation
+
+Repository-level documentation (English; UI strings stay Arabic). Start here.
+
+| Folder | Purpose |
+|---|---|
+| [`project/`](project/OVERVIEW.md) | [Overview](project/OVERVIEW.md), [repository map](project/REPOSITORY_MAP.md), [status](project/STATUS.md) |
+| [`decisions/`](decisions/INDEX.md) | [Where decisions live](decisions/INDEX.md), [implementation alignment 2026-12-02](decisions/IMPLEMENTATION_ALIGNMENT.md), [open questions](decisions/OPEN_QUESTIONS.md) |
+| [`database/`](database/README.md) | Proposed PostgreSQL design: schema, dictionary, constraints, transactions, read models, evolution, text ERD, **editable ERD R3 in [`database/erd/`](database/erd/README.md)**, R2 baseline |
+| [`backend/`](backend/README.md) | What exists (nothing runnable), approved architecture, proposed API contracts, authorization/sessions, realtime |
+| [`frontend/`](frontend/README.md) | [Web portals](frontend/web/README.md) and the [Captain app index](frontend/mobile/README.md) |
+| [`quality/`](quality/VERIFICATION.md) | Verification log (commands and results) |
+| [`changes/`](changes/CHANGELOG.md) | Changelog and one dated task record per task (latest: [areas and captains](changes/2026-12-02-areas-and-captains.md)) |
+
+## Single-reference policy (D-A99)
+
+- The **only approvals register** is [`mobile_frontend/docs/decisions/ARCHITECTURAL_DECISIONS.md`](../mobile_frontend/docs/decisions/ARCHITECTURAL_DECISIONS.md). It covers the whole project.
+- Flutter docs stay in [`mobile_frontend/docs/`](../mobile_frontend/docs/README.md). They are not copied here.
+- Each change updates, in the same task: the decision (when one changes), the owning document, the implementation status, [`changes/CHANGELOG.md`](changes/CHANGELOG.md) and [`quality/VERIFICATION.md`](quality/VERIFICATION.md). Database changes also update [`database/EVOLUTION.md`](database/EVOLUTION.md) and the dictionary/ERD.
+- Record Planned / Implemented / Verified / Blocked separately. Never describe an old run as a new test.
+
+## Standing documentation workflow (D-A102, owner 2026-12-02)
+
+1. **Before every behaviour-changing task** read this index, the owning documents, the approvals register and the applicable project instructions (`web_frontend/CLAUDE.md`, `mobile_frontend/CLAUDE.md`). Use the current files, not memory or an earlier summary.
+2. Identify the governing rules and their status. A new explicit owner instruction supersedes an older rule within its scope; stale docs are not a reason to refuse it.
+3. **Every owner rule change** is recorded in the register in the same task: date, source, previous rule, new rule, scope, superseded IDs. Keep the old entry, marked superseded. Use the next free ID.
+4. Keep proposals, implementation choices and open questions separate from approvals.
+5. Update the owning docs, implementation status, changelog and verification evidence with the code. Database changes also sync schema, dictionary, constraints, the editable ERD in [`database/erd/`](database/erd/README.md) and [`database/EVOLUTION.md`](database/EVOLUTION.md). Record mobile impact in [`mobile_frontend/docs/project/PROJECT_STATUS.md`](../mobile_frontend/docs/project/PROJECT_STATUS.md).
+6. Save one actual dated `.md` task record per task under this lowercase `docs/changes/` folder (never a second `Docs/` tree) and link it from the changelog. A chat reply is not a record.
