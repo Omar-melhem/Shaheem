@@ -53,13 +53,13 @@ describe('copy merchant pricing: the target becomes the source (owner 2026-12-02
     expect(failureOf(state().copyMerchantPricing('m-hail', 'm-hail'))).toBe(COPY_SELF_ERROR);
     expect(failureOf(state().copyMerchantPricing('m-nobody', 'm-hail'))).toBe('التاجر غير موجود');
     expect(failureOf(state().copyMerchantPricing('m-rayhan', 'm-hail'))).toBe('المتجر المصدر غير مفعّل');
-    const fresh = valueOf(state().createMerchant({ businessName: 'جديد', category: 'restaurant', phone: '0791112299', cityId: 'amman', areaId: 'a-khalda', pickup: { lat: 31.99, lng: 35.83 }, username: 'freshshop', password: 'x' }));
+    const fresh = valueOf(state().createMerchant({ businessName: 'جديد', category: 'restaurant', phone: '0791112299', areaId: 'a-khalda', pickup: { lat: 31.99, lng: 35.83 }, username: 'freshshop', password: 'x' }));
     expect(failureOf(state().copyMerchantPricing(fresh, 'm-hail'))).toBe(COPY_NO_SOURCE_PRICES);
   });
 
   it('a target with no prices is copied directly; a repeat changes nothing and adds no audit', () => {
     const { state } = newStore();
-    const fresh = valueOf(state().createMerchant({ businessName: 'جديد', category: 'restaurant', phone: '0791112299', cityId: 'amman', areaId: 'a-khalda', pickup: { lat: 31.99, lng: 35.83 }, username: 'freshshop', password: 'x' }));
+    const fresh = valueOf(state().createMerchant({ businessName: 'جديد', category: 'restaurant', phone: '0791112299', areaId: 'a-khalda', pickup: { lat: 31.99, lng: 35.83 }, username: 'freshshop', password: 'x' }));
     expect(planPricingCopy(state(), 'm-sanabel', fresh).replacedCount).toBe(0);
     valueOf(state().copyMerchantPricing('m-sanabel', fresh));
     const audits = state().pricingAudit.length;

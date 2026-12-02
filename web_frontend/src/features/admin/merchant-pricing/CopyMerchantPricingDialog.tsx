@@ -41,7 +41,6 @@ export function CopyMerchantPricingDialog({ target, open, onClose }: { target: M
     setError(null);
     onClose();
   };
-<<<<<<< HEAD:src/features/admin/merchant-pricing/CopyMerchantPricingDialog.tsx
   const copy = () => {
     if (!source || !canCopy) return;
     setSubmitting(true);
@@ -58,13 +57,6 @@ export function CopyMerchantPricingDialog({ target, open, onClose }: { target: M
     setConfirming(false);
     setError(null);
     onClose();
-=======
-  const apply = () => {
-    if (!source) return;
-    const result = copyPricing(source.id, target.id, mode);
-    const changed = result.ok ? result.value.changed : 0;
-    if (reportResult(result, `تم نسخ ${changed} سعر من «${source.businessName}» إلى «${target.businessName}». لم تُفعَّل أي تغطية — فعّلها من صفحة المتجر.`)) close();
->>>>>>> origin/merge/yousef-omar:web_frontend/src/features/admin/merchant-pricing/CopyMerchantPricingDialog.tsx
   };
   const requestCopy = () => (plan && plan.replacedCount > 0 ? setConfirming(true) : copy());
 
@@ -140,7 +132,6 @@ export function CopyMerchantPricingDialog({ target, open, onClose }: { target: M
           </div>
         )}
 
-<<<<<<< HEAD:src/features/admin/merchant-pricing/CopyMerchantPricingDialog.tsx
         {source && plan && (
           <div className="space-y-2 rounded-xl bg-cream p-4 text-sm" aria-live="polite">
             <p>
@@ -163,47 +154,6 @@ export function CopyMerchantPricingDialog({ target, open, onClose }: { target: M
                 الطلبات السابقة تحتفظ برسومها.
                 {plan.skippedCount > 0 ? ` لن تُنسخ ${plan.skippedCount} منطقة محذوفة.` : ''}
               </p>
-=======
-          {source && preview && (
-            <>
-              <div className="grid gap-2 md:grid-cols-2" role="radiogroup" aria-label="طريقة النسخ">
-                {MODES.map(([value, label, description]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === value}
-                    onClick={() => { setMode(value); setOverwriteApproved(false); }}
-                    className={cn('rounded-xl border p-3 text-start', mode === value ? 'border-primary bg-primary-50' : 'border-cream-deep hover:bg-cream')}
-                  >
-                    <span className="block text-sm font-bold">{label}</span>
-                    <span className="block text-xs text-ink-muted">{description}</span>
-                  </button>
-                ))}
-              </div>
-              {preview.rows.length === 0 ? (
-                <EmptyState title="لا توجد أسعار لدى هذا المتجر" />
-              ) : (
-                <PricingCopyPreviewTable preview={preview} />
-              )}
-              {preview.rows.length > 0 && preview.changes === 0 && <p className="text-sm font-medium text-ink-soft" role="status">لا يوجد ما يتغير بهذه الطريقة.</p>}
-            </>
-          )}
-        </div>
-      ) : (
-        source && preview && (
-          <div className="space-y-3 text-sm">
-            <div className="space-y-1 rounded-xl bg-cream p-4">
-              <p>من: <b>{source.businessName}</b></p>
-              <p>إلى: <b>{target.businessName}</b></p>
-              <p>إضافة <b>{preview.counts.add}</b> سعر · استبدال <b>{preview.counts.update}</b> سعر · بدون تغيير <b>{preview.counts.unchanged + preview.counts.kept + preview.counts.skipped}</b></p>
-            </div>
-            <p className="text-xs text-ink-muted">تنطبق الأسعار على الطلبات الجديدة فقط؛ الطلبات السابقة تحتفظ برسومها المحفوظة. النسخ يغيّر الأسعار فقط ولا يفعّل تغطية أي منطقة؛ فعّل التغطية من «تحديد جميع المناطق» أو لكل منطقة. النسخ لقطة مستقلة: تعديلات المتجر المصدر لاحقاً لا تنتقل.</p>
-            {mode === 'overwrite' && (
-              <div className="rounded-xl border border-red-200 bg-red-50 p-3">
-                <Toggle checked={overwriteApproved} onChange={setOverwriteApproved} label={`أؤكد استبدال ${preview.counts.update} سعر حالي لهذا المتجر`} />
-              </div>
->>>>>>> origin/merge/yousef-omar:web_frontend/src/features/admin/merchant-pricing/CopyMerchantPricingDialog.tsx
             )}
           </div>
         )}
