@@ -14,7 +14,7 @@ export function BrandShowcase({ background, overlay }: { background: ReactNode; 
       {overlay}
       {/* One tight lockup: ~20px from the visible logo (the asset has ~4% transparent margin) to the title, ~8px to the tagline. */}
       <div className="relative flex max-w-md flex-col items-center px-10 py-16 text-center">
-        <Logo className="h-32 motion-safe:animate-rise lg:h-40" />
+        <Logo className="h-[min(9.5rem,25vh)] motion-safe:animate-rise lg:h-[min(12rem,25vh)]" />
         <h2 className="mt-4 text-3xl font-bold leading-tight text-secondary motion-safe:animate-rise motion-safe:[animation-delay:120ms] lg:text-4xl lg:leading-tight">
           {LOGIN_TITLE}
         </h2>
