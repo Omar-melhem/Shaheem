@@ -11,9 +11,10 @@ import { scheduledForToday } from '@/application/dashboard';
 describe('login brand copy and car', () => {
   beforeEach(() => useSession.getState().signOut());
 
-  it('shows «Shaheem Delivery» and the unvocalized tagline; the old line is gone', () => {
+  it('shows «Delivery» under the logo and the unvocalized tagline; «Shaheem» and the old line are gone', () => {
     render(<MemoryRouter><LoginPage /></MemoryRouter>);
-    expect(screen.getAllByText('Shaheem Delivery').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Delivery').length).toBeGreaterThan(0); // shown in capitals via CSS
+    expect(screen.queryByText(/Shaheem/)).not.toBeInTheDocument(); // owner 2026-12-03: «Shaheem» removed from the title
     const taglines = screen.getAllByText('نوصلها بشهامة ونحفظها بأمانة');
     expect(taglines.length).toBeGreaterThan(0);
     // No Arabic tashkeel anywhere in the rendered tagline (U+064B–U+0652, incl. shadda and sukun).
