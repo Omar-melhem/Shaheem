@@ -2,9 +2,40 @@
 
 Every change records: what changed, the decision (if any), the owning document, implementation status and verification. Database changes also update [`../database/EVOLUTION.md`](../database/EVOLUTION.md).
 
+<<<<<<< HEAD
 ## 2026-12-02 — local web startup restored
 
 Resolved committed merge conflicts that prevented Vite from loading the web app. Confirmed the Admin areas page in Chrome at `http://localhost:5173/`. [Task record](2026-12-02-local-web-startup.md) · [Web status](../frontend/web/IMPLEMENTATION_STATUS.md).
+=======
+## 2026-12-04 — authentication and Admin account lifecycle (R1)
+
+Task record: **[`2026-12-04-auth-identity.md`](2026-12-04-auth-identity.md)**. Branch `merge/yousef-omar` (`e417ea9`); local changes only, not committed, not deployed.
+
+- **Backend:**
+  - Identity in schema `auth`, JWT and server-side session check, refresh rotation with reuse detection, one Captain device session, RFC 9457 errors.
+  - Admin create Captain, password reset and suspend/activate, all idempotent and audited.
+  - Offline `bootstrap-admin` command.
+  - Admin create Merchant is **not** built (Catalogue dependency).
+- **Database:** first migration `AuthIdentityR1` (16 tables, local/test databases only) and the reviewed SQL. `auth.username_reservations` added as a D-P45 proposal. Two designed columns deferred. See [`../database/EVOLUTION.md`](../database/EVOLUTION.md) and the implemented R1 ERD in [`../database/erd/`](../database/erd/README.md).
+- **Docs:** `backend/{AUTHORIZATION_AND_SESSIONS,API_CONTRACTS,ARCHITECTURE,IMPLEMENTATION_STATUS}.md`; database `SCHEMA`, `DATA_DICTIONARY`, `RELATIONSHIPS_AND_CONSTRAINTS`, `EVOLUTION`, `README`; project indexes; the frontend impact table in the task record.
+- **Decisions:** none recorded. D-P44, D-P53 and D-P45 values run only under the `local-test` profile as proposals; the D-A65 vs 15-character minimum conflict and Admin MFA are open for the owner.
+- **Pre-commit review (2026-12-05):**
+  - Forwarded headers are trusted only from configured proxy IPs (ignored by default).
+  - Browser logout enforces Origin + CSRF (`403 csrf_failed`), and native logout rejects an Origin.
+  - Each route publishes its own `x-shahm-error-codes`.
+  - Added `backend/scripts/local-postgres.sh` and [`../backend/LOCAL_DEVELOPMENT.md`](../backend/LOCAL_DEVELOPMENT.md).
+  - The local API endpoint is corrected to `http://localhost:5147`.
+- **Verification:** 62/62 integration tests on a fresh PostgreSQL 18.4 cluster; the 6 behaviour regressions fail against the pre-fix code; real Chrome browser flow; migration applied twice — [`../quality/VERIFICATION.md`](../quality/VERIFICATION.md).
+
+## 2026-12-04 — backend folder structure
+
+Task record: **[`2026-12-04-backend-folder-structure.md`](2026-12-04-backend-folder-structure.md)**. Branch `merge/yousef-omar` (`e417ea9`); local changes only, not committed.
+
+- **Backend:** module folders in the existing Web project `backend/shahm/` (`Modules/{Identity,Accounts,Catalogue,Pricing,Orders,Dispatch,Tracking,Finance}`, `Catalogue/{Contracts,Domain,Features,Infrastructure,Queries}`, `Platform/`) and `backend/tests/{Architecture,Integration}`; `.gitkeep` placeholders, no code. New `backend/.gitignore` (`bin/`, `obj/`).
+- **Docs:** [`../backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) and [`../backend/IMPLEMENTATION_STATUS.md`](../backend/IMPLEMENTATION_STATUS.md); stale "backend is empty" statements corrected in the current indexes.
+- **Decisions:** none added or changed.
+- **Verification:** scaffold build passed; ignore rules and placeholders checked — [`../quality/VERIFICATION.md`](../quality/VERIFICATION.md).
+>>>>>>> origin/merge/yousef-omar
 
 ## 2026-12-02 — area bundles and Captain admin actions (D-A100–D-A102)
 

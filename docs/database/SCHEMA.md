@@ -1,10 +1,23 @@
-# Schema overview (proposed)
+# Schema overview (proposed; R1 subset implemented)
 
 **32 storage tables + 6 read models** — the R2 starting point, unchanged in count by the 2026-12-02 alignment (three columns were added, no table). The editable ERD R3 in [`erd/`](erd/README.md) shows the same 32 + 6 and 63 FKs. The number is not a target: add a table only for a proven need.
 
 Schemas group responsibilities: `auth` (Identity, sessions, push channels), `accounts` (profiles, merchants, captains, pickup points), `reference` (governorates, areas, categories), `pricing` (coverage, prices), `tracking` (availability, latest location), `finance` (commission setting, wallets, recharges, ledger), `orders` (orders, assignments, events, scheduled commitments), `dispatch` (settings, attempts, batches, offers), `system` (idempotency, outbox, audit), `readmodels` (derived reads only — not tables, not materialized views by default).
 
-## Storage tables
+## Implemented subset — migration `AuthIdentityR1` (2026-12-04, local/test)
+
+The first EF Core migration creates **16 tables** in PostgreSQL. It has been applied only to disposable local databases; no production database exists. Editable diagram: [`erd/SHAHM_DATABASE_IMPLEMENTED_2026-12-04_R1-auth.drawio`](erd/SHAHM_DATABASE_IMPLEMENTED_2026-12-04_R1-auth.drawio). Reviewed SQL: `backend/shahm/Platform/Persistence/Migrations/sql/AuthIdentityR1.idempotent.sql`. Migration history table: `system.__ef_migrations_history`.
+
+| Group | Tables | Relation to the design above |
+|---|---|---|
+| Designed tables, as designed | `auth.users`, `auth.roles`, `auth.user_roles`, `auth.user_sessions`, `auth.refresh_tokens`, `accounts.user_profiles`, `finance.wallets`, `tracking.captain_availability`, `system.audit_events` | Same columns as the dictionary |
+| Designed tables, one column deferred | `accounts.captains` (no `work_governorate_id`), `system.idempotency_records` (no `target_order_id`) | The referenced tables (`reference.governorates`, `orders.orders`) do not exist yet. Each column is added by the migration that creates its parent table |
+| **New, proposed (D-P45)** | `auth.username_reservations` | Permanent record of every provisioned normalized username, so names are never reused. Pending owner decision |
+| Framework (ASP.NET Identity, schema version 1) | `auth.user_claims`, `auth.user_logins`, `auth.user_tokens`, `auth.role_claims` | Required by Identity's store. No R1 feature writes them. Not counted in the 32 business tables |
+
+Details: [`DATA_DICTIONARY.md` → Implemented R1](DATA_DICTIONARY.md#implemented-r1-authidentityr1--differences-from-the-design) and [`RELATIONSHIPS_AND_CONSTRAINTS.md` → Implemented R1](RELATIONSHIPS_AND_CONSTRAINTS.md#implemented-r1-authidentityr1).
+
+## Storage tables (design)
 
 | # | Table | Purpose | Columns |
 |---|---|---|---|

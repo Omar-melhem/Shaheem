@@ -26,3 +26,5 @@ Atomic locks, authorization, idempotency across tabs/devices, real time/clock, S
 - The Merchant edit form still pre-fills the stored password (same pattern the Captain form had); not in the 2026-12-02 request.
 - Closing the browser tab with an open bundle draft is not guarded (closing the dialog is).
 - F-3 (Flutter scheduled commitments) and F-6 (Admin-managed governorates) remain — see [`../../decisions/IMPLEMENTATION_ALIGNMENT.md`](../../decisions/IMPLEMENTATION_ALIGNMENT.md#follow-ups-not-done-with-reason).
+
+> **Backend R1 (2026-12-04):** authentication routes now exist (local/test only). Contract differences that affect this client — username pattern, password minimum, cookie/CSRF or secure-storage refresh, and uniform `invalid_credentials` at sign-in — are listed in [`../../changes/2026-12-04-auth-identity.md`](../../changes/2026-12-04-auth-identity.md#frontend-impact-frontend-folders-were-not-changed). The client is not wired yet.

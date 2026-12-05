@@ -1,0 +1,31 @@
+{
+  "revision": "R4.1",
+  "date": "2026-12-03",
+  "repositoryHead": "e417ea9",
+  "sources": [
+    {
+      "path": "docs/database/erd/R3-2026-12-02-package/schema.json",
+      "sha256": "5d11a6667409fa8519efc979b7896ff04c68f9f8917ea5262f54165a56944956"
+    },
+    {
+      "path": "docs/database/erd/SHAHM_DATABASE_ERD_2026-12-02_R3.drawio",
+      "sha256": "902fa89ec2464ac69584ddb51fb9b75f676ecb4ddd2a0050f6d4c631e8a67ddb"
+    },
+    {
+      "path": "Prior class_model.json, 2026-12-02 design output",
+      "sha256": "15c3cddaf44a0aa5f574aaadf28f34586a7b2aa7333468e1d6edbfd5abaa509b"
+    },
+    {
+      "path": "Prior R4 erd/schema.json, 2026-12-03 design output",
+      "sha256": "bac6b26b9bfdc71b21e0b3dfa73824beff56f35734d6bca7185b634f14ff3b94"
+    },
+    {
+      "path": "Prior R4 classes/class_model.json, 2026-12-03 design output",
+      "sha256": "f9bfd53c5ccd908b61ac2ea9fd16a074a317ee2cb091b44acf5a90ef46d28689"
+    },
+    {
+      "path": "مراجعة مخططات Backend شهم ERD R3 وClass Diagram — مقترح R4.md",
+      "sha256": "c2771370d7689fa7fc09a87aee49ed0ccd8bfe7c342fd2858629c85ff4a99e4b"
+    }
+  ]
+}

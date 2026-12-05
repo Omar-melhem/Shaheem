@@ -11,3 +11,5 @@
 | Push/SignalR hints, GPS reporting, Google Maps keys | Adapters/placeholders | Missing |
 
 Every repository in production wiring is a "not configured" placeholder; no endpoint is invented. Verification of this task: `flutter analyze` → no issues; `flutter test` → **1,070 passed** (baseline 1,079; decline-only tests removed, arrival tests added). No device or simulator run.
+
+> **Backend R1 (2026-12-04):** authentication routes now exist (local/test only). Contract differences that affect this client — username pattern, password minimum, cookie/CSRF or secure-storage refresh, and uniform `invalid_credentials` at sign-in — are listed in [`../../changes/2026-12-04-auth-identity.md`](../../changes/2026-12-04-auth-identity.md#frontend-impact-frontend-folders-were-not-changed). The client is not wired yet.

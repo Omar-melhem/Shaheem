@@ -1,0 +1,47 @@
+# Libraries, external APIs and boundaries
+
+These are the complete planned dependencies of this design, grouped by where they execute. Exact patches and transitive versions are **not a verified install lockfile**. Pin compatible versions during implementation using central package management and lockfiles; record the resolved dependency graph. The target family is .NET/ASP.NET Core/EF Core 10 with a matching Npgsql provider.
+
+## Libraries
+
+| Library / tool | Scope | Version policy | Purpose / consumer |
+|---|---|---|---|
+| [Microsoft.AspNetCore.App](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/?view=aspnetcore-10.0) | shared framework | 10.x matching net10.0 | Controllers, Identity core, SignalR, authorization, DI, logging, options, hosting, health checks, rate limiting and antiforgery. Not a collection of separate NuGet installs. Used by: ControllerBase; ShahmHub; CompositionRoot; workers. |
+| [Microsoft.AspNetCore.Authentication.JwtBearer](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0) | runtime NuGet | 10.x compatible patch | Bearer validation for REST and SignalR; explicit session checks still required. Used by: CompositionRoot; ActiveSessionMiddleware. |
+| [Microsoft.AspNetCore.Identity.EntityFrameworkCore](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/customize-identity-model?view=aspnetcore-10.0) | runtime NuGet | 10.x compatible patch | Identity user/role stores on the same transaction/context. Used by: IdentityGateway; ShahmDbContext. |
+| [Microsoft.AspNetCore.OpenApi](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/openapi/overview?view=aspnetcore-10.0) | runtime / contract generation NuGet | 10.x compatible patch | First-party controller OpenAPI generation; access to schema endpoint can be environment-controlled. Used by: CompositionRoot; all controllers. |
+| [Microsoft.EntityFrameworkCore](https://learn.microsoft.com/en-us/ef/core/) | runtime NuGet | 10.x, align all EF packages | DbContext, configurations, projection and transactions. Used by: ShahmDbContext; EF stores; configuration classes. |
+| [Npgsql.EntityFrameworkCore.PostgreSQL](https://www.npgsql.org/efcore/) | runtime NuGet | 10.x matching EF Core major | PostgreSQL provider. Npgsql ADO.NET driver is a runtime dependency; pin compatible resolved version. Used by: ShahmDbContext; EF stores. |
+| [Npgsql.EntityFrameworkCore.PostgreSQL.NetTopologySuite](https://www.npgsql.org/efcore/mapping/nts.html) | runtime NuGet | Provider-compatible 10.x | PostGIS geography mapping and translated spatial operations. Includes lower-level Npgsql.NetTopologySuite dependency. Used by: ShahmDbContext; EfDispatchStore; GeoPointConverter. |
+| [NetTopologySuite](https://www.npgsql.org/efcore/mapping/nts.html) | runtime NuGet | Provider-compatible stable, pin at implementation | Point representation, SRID 4326; spatial distances should be evaluated by PostGIS. Used by: GeoPointConverter; persistence mappings. |
+| [FirebaseAdmin](https://firebase.google.com/docs/admin/setup) | runtime NuGet | Stable compatible with target runtime, pin at implementation | FCM server sending only. Do not add Firebase Authentication or database as a second backend. Used by: FirebasePushSender; FirebaseMessaging. |
+| [Google.Apis.Auth](https://firebase.google.com/docs/admin/setup) | runtime NuGet / SDK dependency | FirebaseAdmin-compatible stable | GoogleCredential / application default credentials for server messaging. Used by: FirebasePushSender; composition root. |
+| [Microsoft.IdentityModel.JsonWebTokens + Microsoft.IdentityModel.Tokens](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0) | runtime NuGet | JwtBearer-compatible stable | JWT creation/signing types; align dependency versions with JwtBearer. No custom token cryptography. Used by: JwtTokenIssuer. |
+| [Microsoft.Extensions.Http.Resilience](https://learn.microsoft.com/en-us/dotnet/core/resilience/http-resilience) | runtime NuGet | Target-compatible stable | HttpClient timeouts, circuit breaker, bounded retry for safe provider calls; uses Polly transitively. No blind retries of business commands. Used by: GoogleRoutesClient; CompositionRoot. |
+| [System.* / .NET base class library](https://learn.microsoft.com/en-us/dotnet/api/?view=net-10.0) | runtime built-in | net10.0 | HttpClient, JsonDocument/System.Text.Json, TimeProvider, cryptographic RNG/hash, collections and cancellation. No extra JSON or date-time package required. Used by: DTOs; JwtTokenIssuer; GoogleRoutesClient; workers. |
+| [Microsoft.EntityFrameworkCore.Design + dotnet-ef](https://learn.microsoft.com/en-us/ef/core/cli/dotnet) | development only | Same EF Core major/compatible patch | Migrations tooling and IDesignTimeDbContextFactory; PrivateAssets=all for Design. Not a deployed worker. Used by: ShahmDbContextFactory. |
+| [Microsoft.AspNetCore.Mvc.Testing + xunit.v3](https://learn.microsoft.com/en-us/aspnet/core/test/integration-tests?view=aspnetcore-10.0) | test only | Host-major compatible / stable pin | HTTP/auth/DTO integration tests and deterministic domain tests. Used by: Future backend test projects; no production classes. |
+| [Testcontainers.PostgreSql](https://dotnet.testcontainers.org/modules/postgres/) | test only | Stable pin; PostgreSQL/PostGIS image pinned separately | Run real database locking/spatial/constraint tests; configure a PostGIS-enabled image and enable extension. Used by: Future transaction integration tests. |
+| [OpenAPI Generator](https://openapi-generator.tech/docs/generators/dart/) | build-time tool | Pin generator and templates after contract smoke tests | Generate Dart and TypeScript-fetch clients. Not a .NET runtime library. Used by: Client build pipelines. |
+| [@microsoft/signalr](https://learn.microsoft.com/en-us/aspnet/core/signalr/javascript-client?view=aspnetcore-10.0) | web client package | Match supported server protocol; pin in web lockfile | Foreground identifier hints for Admin/Merchant. Not a NuGet server dependency. Used by: AdminWebClient; MerchantWebClient. |
+| [firebase_messaging + google_maps_flutter](https://firebase.google.com/docs/cloud-messaging/flutter/client) | Flutter client packages | Use project-compatible locked versions | FCM reception and map rendering; not backend packages. Flutter SignalR client library selection remains a client implementation decision. Used by: CaptainFlutterClient. |
+
+## External APIs
+
+| Boundary | Adapter | Protocol / operation | Data and limits |
+|---|---|---|---|
+| [Google Routes](https://developers.google.com/maps/documentation/routes/compute_route_directions) | GoogleRoutesClient : IRouteProvider | HTTPS POST `https://routes.googleapis.com/directions/v2:computeRoutes` | Origin is latest authorized Captain location, destination is merchant pickup; DRIVE, TRAFFIC_UNAWARE. Field mask: `routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline`. No customer-coordinate route and no distance-derived fee. |
+| [Firebase Cloud Messaging HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api) | FirebasePushSender : IPushSender | SDK wraps HTTPS POST `https://fcm.googleapis.com/v1/projects/{projectId}/messages:send` | Service credentials on server; active per-session registration; identifier-only payload. Revoked/invalid tokens removed; bounded retries for transient failure. |
+| [Apple Push Notification service through FCM](https://firebase.google.com/docs/cloud-messaging/ios/get-started) | Firebase configuration, not a second backend adapter | FCM routes iOS notification to APNs | Configure APNs credentials with Firebase and client entitlements. No direct APNs .NET SDK or second send path in this proposal. |
+| PostgreSQL + PostGIS | ShahmDbContext via Npgsql | PostgreSQL database protocol | Durable state, geography, transaction locks and indexes. Database dependency, not a public web API. |
+| Google Maps Flutter / external Maps navigation | Captain Flutter client | Map SDK / client navigation link | UI boundary only; not a backend Google Maps UI package. Separate map/API credentials and restrictions. |
+
+Google Routes traffic preference and selected response fields affect the requested service. Keep the approved traffic-unaware pickup use case and verify quota/billing configuration during deployment; this document does not quote prices. [Route configuration](https://developers.google.com/maps/documentation/routes/config_trade_offs), [field masks](https://developers.google.com/maps/documentation/routes/choose_fields).
+
+## Failure behavior
+
+Routes failure returns an explicit unavailable response; the valid order/assignment remains intact. FCM/SignalR failure leaves the committed command intact and retries notification delivery through the outbox. A push never reserves an offer or grants acceptance. Retry policies must not blindly repeat state-changing operations with new idempotency identities.
+
+## Deliberately not selected
+
+No MediatR, AutoMapper, FluentValidation, Hangfire, Quartz, Redis, RabbitMQ, Kafka, Dapper, Newtonsoft.Json, payment gateway, bank/CliQ SDK, WhatsApp automation, email/SMS provider or backend geocoder is required by this V1 design. This is a concrete minimal dependency proposal, not a ban on a justified future change. No credentials, project IDs or API keys were invented.

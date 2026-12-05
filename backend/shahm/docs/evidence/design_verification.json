@@ -1,0 +1,42 @@
+{
+  "status": "passed",
+  "storedTables": 32,
+  "storedColumns": 253,
+  "readModels": 6,
+  "readFields": 52,
+  "foreignKeys": 63,
+  "compositeForeignKeys": 2,
+  "restContractsUnchanged": 80,
+  "classTypes": 440,
+  "classRelationships": 573,
+  "classPages": 124,
+  "erdPages": 12,
+  "r41AddedStoredColumns": 0,
+  "internalBusinessConstructorReferences": {
+    "R4": 3,
+    "R4_1": 0
+  },
+  "eligibilityConsumersDependencyCount": {
+    "R4": 10,
+    "R4_1": 7
+  },
+  "normalizationFixtureCount": 103,
+  "normalizationRuntime": "Not checked. Local scratch initdb failed at shared-memory allocation with Operation not permitted.",
+  "addedStoredColumns": [
+    "orders.orders.order_number",
+    "reference.areas.normalized_name",
+    "system.outbox_messages.lease_token"
+  ],
+  "checks": [
+    "All original table columns and SQL type/nullability preserved.",
+    "Composite FK annotations and scoped uniqueness badges.",
+    "No foreign tracked entities or cross-module raw write stores in active application class signatures.",
+    "Queries do not depend on write context.",
+    "Decision candidates excluded from active storage and baseline requests.",
+    "Draw.io XML, native edge endpoints, page links and layout."
+  ],
+  "limitations": [
+    "Structural checks and Node normalization comparison. SQL execution and backend integration tests are outstanding.",
+    "Native diagrams.net rendering was not tested."
+  ]
+}

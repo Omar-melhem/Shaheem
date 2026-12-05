@@ -1,0 +1,10 @@
+{
+  "status": "fixture comparison passed",
+  "fixtureCount": 103,
+  "validation": [
+    "Actual web normalization matches the design algorithm using whitespace and letter mappings extracted from the documented SQL.",
+    "Diacritics and tatweel preserved."
+  ],
+  "postgresRuntime": "Not checked. Local scratch initdb failed at shared-memory allocation with Operation not permitted.",
+  "scope": "Node comparison only. No SQL runtime validation, database migration, or project database change."
+}

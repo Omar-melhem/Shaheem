@@ -102,3 +102,23 @@ Status: design only. Generated FK list from the R2 baseline (63 FKs) plus the co
 | `system.audit_events.actor_user_id` | `auth.users.id` | yes | no | yes |
 | `system.audit_events.subject_user_id` | `auth.users.id` | yes | no | yes |
 | `system.audit_events.session_id` | `auth.user_sessions.id` | yes | no | no |
+## Implemented R1 (`AuthIdentityR1`)
+
+Read from the migrated database's catalog on 2026-12-04. **All 21 FKs are `ON DELETE RESTRICT`** and carry explicit names; none cascades. The framework FKs from ASP.NET Identity, which default to CASCADE, were re-declared RESTRICT. 16 of the FKs are the designed FKs among the implemented tables (including `fk_user_roles_user` and `fk_user_roles_role`). The other 5 are `fk_username_reservations_user` (new, D-P45) and the four FKs of the unused Identity framework tables: `fk_user_claims_user`, `fk_user_logins_user`, `fk_user_tokens_user` and `fk_role_claims_role`. Designed FKs that point to tables not yet created (`captains.work_governorate_id`, `idempotency_records.target_order_id`) are deferred with their columns.
+
+| Rule | Implemented constraint |
+|---|---|
+| Username unique across roles, case-insensitive (D-A97) | `uq_users_normalized_username`; `ck_users_normalized_username` (`normalized_username = lower(username)`); `ck_users_username_length` (4–30) |
+| Username never reused (**proposal D-P45**) | `pk_username_reservations` on `normalized_username`; `ck_username_reservations_normalized`; written with the account, never deleted by the API; no hard delete of users |
+| Exactly one role per account | `uq_user_roles_single_role` (`UNIQUE (user_id)`) on `auth.user_roles` |
+| Role names unique | `uq_roles_normalized_name` |
+| Lockout counter sane | `ck_users_access_failed_count` (≥ 0) |
+| One live Captain device session (D-A97) | `uq_captain_unrevoked_mobile_session`: `UNIQUE (user_id) WHERE client_type = 'captain_mobile' AND revoked_at IS NULL` |
+| Session shape | `ck_user_sessions_client_type`, `ck_user_sessions_expiry` (`expires_at > created_at`), `ck_user_sessions_revocation_pair` (`revoked_at` and `revocation_reason` both set or both NULL); index `ix_user_sessions_user_revoked` |
+| Refresh tokens | `uq_refresh_tokens_token_hash`; `ck_refresh_tokens_expiry`; `ck_refresh_tokens_replacement` (a replaced token must be used); index `ix_refresh_tokens_session` |
+| Captain data | `ck_captains_phone` (`^[0-9]{10}$`); `ck_captains_rating_range` (0–5); `ck_captains_rating_metadata` (value, `rated_at` and `rated_by_user_id` all set or all NULL) |
+| One wallet per Captain | `uq_wallets_captain` |
+| Idempotency | `uq_idempotency_actor_command_key` (`actor_user_id, command_type, operation_key`); `ck_idempotency_state` (`processing`/`completed`); `ck_idempotency_completion` (completed ⇔ `completed_at` and `response_code` set) |
+| Audit lookups | `ix_audit_events_subject`, `ix_audit_events_occurred_at`, plus FK indexes |
+
+Concurrency guards that are application rules (under row locks, not constraints): sign-in, refresh, reset and suspension lock `auth.users` → `auth.user_sessions` → `auth.refresh_tokens` with `SELECT … FOR UPDATE`, always in that order. The first Admin bootstrap is serialized with `pg_advisory_xact_lock`. Constraint violations that can still happen in a race map to stable codes (`username_unavailable`, `concurrent_update`).
