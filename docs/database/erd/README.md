@@ -1,10 +1,11 @@
 # Editable ERD (owner-designated location)
 
-> **Proposed design only.** No database, SQL or EF Core migration exists in this repository. Opening or validating the diagram does not prove transactions, composite FKs, privacy or exactly-once money effects.
+> **R3 is the proposed design.** Only the R1 authentication subset is implemented (migration `AuthIdentityR1`, local/test databases only); it has its own diagram below. Opening or validating a diagram does not prove transactions, composite FKs, privacy or exactly-once money effects.
 
 | File | What it is |
 |---|---|
 | [`SHAHM_DATABASE_ERD_2026-12-02_R3.drawio`](SHAHM_DATABASE_ERD_2026-12-02_R3.drawio) | **Current editable ERD, revision R3 (2026-12-02).** Open in draw.io via File → Open. 11 pages |
+| [`SHAHM_DATABASE_IMPLEMENTED_2026-12-04_R1-auth.drawio`](SHAHM_DATABASE_IMPLEMENTED_2026-12-04_R1-auth.drawio) | **What migration `AuthIdentityR1` actually created** (16 tables, 94 columns, 21 FKs, all RESTRICT), generated from the migrated database's catalog by [`tools/generate_implemented_erd.py`](tools/generate_implemented_erd.py). One page. Regenerate after each migration instead of editing by hand. The XML was checked as well-formed; it was not opened in draw.io during this task |
 | [`OPEN_IN_DRAWIO.html`](OPEN_IN_DRAWIO.html) | Shortcut that opens the same R3 diagram in draw.io (embeds this revision's data) |
 | [`R3-2026-12-02-package/`](R3-2026-12-02-package/) | The owner's R3 handoff, unmodified: `schema.json`, `DATA_DICTIONARY_R3.md`, `CHANGELOG_R3.md`, `verification.json`, generator/validator scripts, the seven reference screenshots and `SHA256SUMS.txt` |
 

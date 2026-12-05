@@ -1,0 +1,7 @@
+# .NET build outputs for every backend project (Web project and tests)
+[Bb]in/
+[Oo]bj/
+
+# Local disposable PostgreSQL cluster (scripts/local-postgres.sh) and test runner output
+.local/
+TestResults/

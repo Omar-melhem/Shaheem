@@ -2,6 +2,62 @@
 
 Record actual runs only, with the date, the command and the result. Planned checks are labelled as planned.
 
+## 2026-12-05 — authentication R1 pre-commit review (task [`../changes/2026-12-04-auth-identity.md`](../changes/2026-12-04-auth-identity.md#pre-commit-review-follow-up-2026-12-05))
+
+Environment:
+- macOS (Darwin 25.6), .NET SDK 10.0.403.
+- **Fresh PostgreSQL 18.4 cluster** created by `backend/scripts/local-postgres.sh up` in `backend/.local/postgres` on `127.0.0.1:55432`. The earlier scratchpad cluster was stopped first. Port 5432 was not touched.
+- Google Chrome 158.0.8127.108. The Claude in Chrome extension was not connected, so installed Chrome ran headless with a throwaway profile.
+
+| Scope | Command | Result | Notes |
+|---|---|---|---|
+| Local DB from clean | `local-postgres.sh up` (twice), `secrets`, `migrate` (twice), `status` | Cluster initialized, `shahm_local` created, `AuthIdentityR1` applied, then a no-op; `admins: 0` | `backend/.local/` is git-ignored (`backend/.gitignore:6`) |
+| Builds | `dotnet build` of `shahm.csproj` and `Shahm.IntegrationTests.csproj` | 0 warnings, 0 errors (both) | — |
+| Integration suite | `eval "$(backend/scripts/local-postgres.sh test-env)"; cd backend && dotnet test --project tests/Integration/Shahm.IntegrationTests.csproj` | **total 62, failed 0, succeeded 62, skipped 0**; 4 runs after the last code change, all on the fresh cluster (1 right after it was created, 3 in the final gate) | 9 new tests: 5 forwarded-header, 4 logout (3 CSRF variants + native); the old logout test was rewritten as the browser success case. OpenAPI contract test extended. 0 test databases left |
+| Regressions catch the defects | Pre-fix behaviour restored temporarily (middleware always on with empty trust lists; logout without checks), suite run, code restored | **6 failed** (both no-proxy forwarded tests, the 3 CSRF logout variants, native logout with Origin); 56 passed | The untrusted-peer test passes either way, as expected: the old code was correct once a proxy was configured |
+| Model drift / SQL | `has-pending-model-changes`; regenerated idempotent script vs the committed one | No changes; byte-identical | No schema change in this follow-up |
+| Real browser, documented endpoint | Page `http://localhost:5173` (allowed Origin) → API `http://localhost:5147` (`--launch-profile http`, Development), verification DB with a throwaway bootstrapped Admin | login 200 (no refresh token in the body; cookie not visible to JS) → me 200 → refresh 200 → logout without CSRF **403 `csrf_failed`** → me 200 and refresh 200 (still usable) → logout with CSRF 200 → me 401 `invalid_session` → refresh 401 `invalid_refresh_token` | The `Secure` `__Host-` cookie works on `http://localhost` in Chrome. The API log contained no password, bearer token or cookie value. Verification DB and password file deleted |
+| Real browser, cross-site host | Same page → API `http://127.0.0.1:5147` | Login 200, but every refresh 401 `invalid_refresh_token` | `SameSite=Strict` cookie withheld across `localhost`/`127.0.0.1`. Runbook updated to use `localhost` |
+| Whitespace / preserved work | `git diff --check`; `git status`; `git -C shahem status` | Clean; `LoginBrand.tsx` and `shahem/` unchanged | — |
+
+Not run: other browsers (Safari/Firefox); the HTTPS launch profile; Docker; architecture tests; production anything.
+
+## 2026-12-04 — authentication R1 (task [`../changes/2026-12-04-auth-identity.md`](../changes/2026-12-04-auth-identity.md))
+
+Environment:
+- macOS (Darwin 25.6), .NET SDK 10.0.403 (runtime 10.0.14).
+- **PostgreSQL 18.4 (Homebrew)**: a disposable cluster created for this task on `127.0.0.1:55432` (trust auth, local only), not the user's instance on 5432. Docker was not used.
+- Branch `merge/yousef-omar` at `e417ea9`.
+
+| Scope | Command | Result | Notes |
+|---|---|---|---|
+| Web project build | `dotnet build backend/shahm/shahm.csproj` | **Build succeeded**, 0 warnings, 0 errors | `TreatWarningsAsErrors` and XML docs enabled |
+| Test project build | `dotnet build backend/tests/Integration/Shahm.IntegrationTests.csproj` | **Build succeeded**, 0 warnings, 0 errors | — |
+| Integration suite | `cd backend && SHAHM_TEST_POSTGRES="Host=127.0.0.1;Port=55432;Username=shahm_dev;Database=postgres" dotnet test --project tests/Integration/Shahm.IntegrationTests.csproj` | **total 53, failed 0, succeeded 53, skipped 0** (≈ 8 s) | Run 5 times after the last code change, all green. Each test class creates, migrates and drops its own database; 0 left behind after a clean run |
+| Model drift | `dotnet ef migrations has-pending-model-changes` | "No changes have been made to the model since the last migration." | — |
+| Reviewed SQL matches the migration | `dotnet ef migrations script --idempotent` vs the committed file | Byte-identical | Saved without a BOM |
+| SQL applies and is idempotent | `psql -v ON_ERROR_STOP=1 -f AuthIdentityR1.idempotent.sql`, twice, on an empty database | Both runs succeed; 16 tables | Scratch database dropped afterwards |
+| Migration via EF | `dotnet ef database update --connection …shahm_local` | Applied `20261204204606_AuthIdentityR1`; a second run was a no-op | `shahm_local` kept for the owner, without an Admin |
+| Bootstrap (real CLI) | `bootstrap-admin --username … --database shahm_handover_check --password-stdin`, run 3× plus a different username and a wrong database | Exit 0 "created", then exit 0 "already bootstrapped; password not modified" twice. A different username was refused (exit 7, conflict). A wrong `--database` was refused (exit 4). Exactly 1 Admin | Generated password, never printed. Output and logs searched for it: 0 matches |
+| Live Admin flow (real API, Development) | Python `urllib` against `http://127.0.0.1:5199` | login 200 (cookie `__Host-shahm_refresh`, no refresh token in the body, `no-store`) → me 200 → refresh 200 (rotated) → refresh without CSRF 403 `csrf_failed` → sign-in with the "repeat" password 401 → logout 200 → me 401 `invalid_session` → refresh 401 `invalid_refresh_token` → `POST /auth/register` 404 | API log searched for the password, bearer tokens and cookie values: 0 matches. Check database dropped afterwards |
+| Whitespace | `git diff --check` | No issues | — |
+| Preserved work | `git status`; `git -C shahem status` | `LoginBrand.tsx` edit and `shahem/` staged files unchanged | Frontend folders not modified |
+
+Not run: Docker/Testcontainers (not used); architecture tests (none exist); production anything.
+
+## 2026-12-04 — backend folder structure (task [`../changes/2026-12-04-backend-folder-structure.md`](../changes/2026-12-04-backend-folder-structure.md))
+
+Environment: macOS (Darwin 25.6), .NET SDK 10.0.403. Branch `merge/yousef-omar` at `e417ea9`.
+
+| Scope | Command (repository root) | Result | Notes |
+|---|---|---|---|
+| Web scaffold build | `dotnet build backend/shahm/shahm.csproj --nologo --disable-build-servers -p:UseSharedCompilation=false` | **Build succeeded**, 0 warnings, 0 errors | Run before and after the docs changes; template code only |
+| Ignore rules | `git check-ignore -v -- backend/shahm/bin/ backend/shahm/obj/` | Ignored by `backend/.gitignore:2` (`[Bb]in/`) and `:3` (`[Oo]bj/`) | Also confirmed for `backend/tests/Integration/bin/` and `backend/tests/Architecture/obj/`; `bin/`/`obj/` no longer listed as untracked |
+| Placeholders | `find backend/shahm/Modules backend/shahm/Platform backend/tests -name .gitkeep` | 15 files, one per requested leaf folder | — |
+| Whitespace | `git diff --check` | No issues | Untracked new files checked separately with `grep` for trailing spaces: none |
+| Preserved work | `git status`; `git -C shahem status` | `LoginBrand.tsx` edit and `shahem/` staged files unchanged | — |
+| Backend tests | — | **None exist** | No test project yet; nothing run |
+
 ## 2026-12-02 — area bundles and Captain admin actions (task [`../changes/2026-12-02-areas-and-captains.md`](../changes/2026-12-02-areas-and-captains.md))
 
 | Scope | Command (directory) | Result | Notes |

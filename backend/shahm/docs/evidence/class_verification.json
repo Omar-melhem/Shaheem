@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "typeCount": 440,
+  "restEndpointCount": 80,
+  "declaredRelationshipCount": 573,
+  "pageCount": 124,
+  "storedTables": 32,
+  "storedColumns": 253,
+  "readModels": 6,
+  "readFields": 52,
+  "erdForeignKeys": 63,
+  "checks": 29764,
+  "errors": [],
+  "unknownTypes": [],
+  "limitations": [
+    "Structural and geometry validation only; no backend code compiled or provider credentials tested.",
+    "Native draw.io application rendering not claimed; independent geometry previews are reviewed separately.",
+    "PlantUML source supplied but not compiled by a PlantUML renderer."
+  ]
+}

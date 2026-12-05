@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Shahm</RootNamespace>
+    <AssemblyName>shahm</AssemblyName>
+    <!-- Local signing keys and connection strings live in user secrets, never in appsettings. -->
+    <UserSecretsId>shahm-backend-local-7d3f0c1e</UserSecretsId>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- CS1591: not every public member needs XML docs; the important ones carry them. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- Versions are pinned exactly. ASP.NET Core packages match the installed 10.0.14 shared runtime; EF Core resolves to 10.0.15 through Npgsql 10.0.4, so the EF design package and dotnet-ef tool use 10.0.15. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageReference Include="EFCore.NamingConventions" Version="10.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Design package lives next to the code; it is documentation, not build input. -->
+    <Compile Remove="docs/**" />
+    <Content Remove="docs/**" />
+    <None Remove="docs/**" />
+    <EmbeddedResource Include="Modules/Identity/Infrastructure/common-passwords.txt" />
+    <InternalsVisibleTo Include="Shahm.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

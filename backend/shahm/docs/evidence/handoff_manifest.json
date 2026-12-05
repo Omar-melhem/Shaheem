@@ -1,0 +1,63 @@
+{
+  "status": "Read-only Claude Code handoff",
+  "revision": "R4.1",
+  "date": "2026-12-03",
+  "counts": {
+    "storedTables": 32,
+    "storedColumns": 253,
+    "readModels": 6,
+    "readFields": 52,
+    "foreignKeys": 63,
+    "classTypes": 440,
+    "classRelationships": 573,
+    "restContractsUnchanged": 80,
+    "erdPages": 12,
+    "classPages": 124
+  },
+  "reviews": [
+    {
+      "original": "تقييم مشروع شهم — 2 ديسمبر 2026.md",
+      "archived": "studies/reviews/01_PROJECT_EVALUATION_CLAUDE.md",
+      "original_sha256": "e7542e507291d547f06fbf99c667a0d7447b74aa6ef4362a20f0dafc1bb42358",
+      "label": "historical review",
+      "redacted": true
+    },
+    {
+      "original": "رد على تقرير النقاش — الخطوة التالية في شهم.md",
+      "archived": "studies/reviews/02_DISCUSSION_REPLY_CLAUDE.md",
+      "original_sha256": "5c0f0025dc736b03d861a7c66a8e0e4a0cf204db5cef55ccc340fe9a2d173e35",
+      "label": "historical review",
+      "redacted": false
+    },
+    {
+      "original": "بنية Backend شهم وتكلفة تشغيلها — توصية للنقاش.md",
+      "archived": "studies/reviews/03_ARCHITECTURE_AND_COST_CLAUDE.md",
+      "original_sha256": "f6cd2933e15971dc8fdfaad6355a7ccfebc3601bf5d057d6253bf8fa3d2cf6c1",
+      "label": "historical review",
+      "redacted": false
+    },
+    {
+      "original": "ورقة قرار بنية Backend شهم (V1).md",
+      "archived": "studies/reviews/04_ARCHITECTURE_DECISION_CLAUDE.md",
+      "original_sha256": "7cd6d88a79984e1aea9076b3bb8279b02283cfb50cd1406717ef953e6d19d7b6",
+      "label": "historical review",
+      "redacted": false
+    },
+    {
+      "original": "مراجعة مخططات Backend شهم ERD R3 وClass Diagram — مقترح R4.md",
+      "archived": "studies/reviews/05_R4_PROPOSAL_CLAUDE.md",
+      "original_sha256": "c2771370d7689fa7fc09a87aee49ed0ccd8bfe7c342fd2858629c85ff4a99e4b",
+      "label": "historical review",
+      "redacted": false
+    }
+  ],
+  "unchanged_model_files": [
+    "models/SHAHM_DATABASE_ERD_2026-12-03_R4_1.drawio",
+    "models/SHAHM_BACKEND_CLASS_DIAGRAM_2026-12-03_R4_1.drawio",
+    "models/schema.json",
+    "models/class_model.json",
+    "models/diagram_pages.json",
+    "models/library_manifest.json"
+  ],
+  "limits": "No application execution, provider credentials, migration or repository mutation was part of this handoff. Model and Node fixture checks are described in design_verification.json."
+}

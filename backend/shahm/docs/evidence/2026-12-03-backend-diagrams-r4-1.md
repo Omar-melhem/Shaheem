@@ -1,0 +1,5 @@
+# 2026-12-03 · SHAHM backend diagrams R4.1 review follow-up
+
+Applied the four points raised in the review of the R4 ERD and class diagrams. Orders now enforces cancellation scope against merchant ownership facts; Platform's hub uses public session and order access contracts. A Dispatch eligibility boundary consolidates candidate facts without conflating candidate selection with atomic acceptance. The finance posting contract identifies the stored order snapshot as the source of the debit. The ERD documents the immutable SQL candidate for the existing normalization behavior, with shared case examples and the existing E2 decision queue.
+
+Verification compared R4 and R4.1 constructor dependencies, rule dispositions, storage fields and REST routes. The Node fixture suite compared 103 inputs to the current TypeScript expression. Temporary PostgreSQL initialization hit the environment's shared-memory restriction, so the SQL candidate requires target database verification. The source repository, application code and migrations were outside this review. Keep this record with the revised artifacts and link it from the project changelog once adopted under D-A102.

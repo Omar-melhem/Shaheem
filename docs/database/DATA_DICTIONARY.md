@@ -1001,3 +1001,49 @@ Conventions: money = `bigint` fils; time = `timestamptz` (UTC, displayed in Asia
 
 </details>
 
+## Implemented R1 (`AuthIdentityR1`) — differences from the design
+
+Generated from the migrated database's catalog on 2026-12-04. Tables not listed here were implemented exactly as described above.
+
+### Deferred columns
+
+| Table.column | Why deferred | Added when |
+|---|---|---|
+| `accounts.captains.work_governorate_id` | `reference.governorates` does not exist yet (Catalogue) | The Catalogue migration (with backfill/NOT NULL decision) |
+| `system.idempotency_records.target_order_id` | `orders.orders` does not exist yet | The Orders migration |
+
+### `auth.username_reservations` — **new, proposed (D-P45)**
+
+حجز دائم لاسم المستخدم حتى لا يُعاد استخدامه
+
+| Column | Type | Null | Keys / constraints | Meaning |
+|---|---|---|---|---|
+| `normalized_username` | `varchar(30)` | NO | PK `pk_username_reservations`; CHECK `ck_username_reservations_normalized` (= lower(value)) | The lower-cased username, reserved forever |
+| `user_id` | `uuid` | NO | FK `fk_username_reservations_user` → `auth.users.id` RESTRICT; index `ix_username_reservations_user` | The account that first took the name |
+| `reserved_at` | `timestamptz` | NO | — | Server time of provisioning |
+
+Written in the same transaction as the account. No API deletes or updates it. Provisioning rejects a reserved name with `409 username_unavailable`, even if no live user still holds it.
+
+### ASP.NET Identity framework tables (not business tables)
+
+| Table | Columns | Note |
+|---|---|---|
+| `auth.user_claims` | `id int identity` PK, `user_id uuid` FK RESTRICT, `claim_type text`, `claim_value text` | Unused in R1 |
+| `auth.user_logins` | `login_provider text` + `provider_key text` PK, `provider_display_name text`, `user_id uuid` FK RESTRICT | Unused: no external logins |
+| `auth.user_tokens` | `user_id uuid` + `login_provider text` + `name text` PK, `value text` | Unused: our refresh tokens live in `auth.refresh_tokens` |
+| `auth.role_claims` | `id int identity` PK, `role_id uuid` FK RESTRICT, `claim_type text`, `claim_value text` | Unused |
+
+### Implementation notes on designed columns
+
+| Column | Implemented as |
+|---|---|
+| `auth.users.username`, `normalized_username` | `varchar(30)`. CHECK length 4–30, and `normalized_username = lower(username)` |
+| `auth.users.password_hash` | Identity v3 hash (PBKDF2). Never returned or logged |
+| `auth.roles.normalized_name` | Lower-case (`admin`, `merchant`, `captain`) because of the custom lookup normalizer. The seed uses fixed IDs |
+| `auth.user_sessions.client_type` | CHECK `admin_web`/`merchant_web`/`captain_mobile` |
+| `auth.user_sessions.revocation_reason` | `varchar(40)`: `logout`, `password_reset`, `account_suspended`, `replaced_by_new_device`, `refresh_reuse`, …; set together with `revoked_at` (CHECK) |
+| `auth.refresh_tokens.token_hash` | `varchar(64)`, lowercase hex SHA-256 of the opaque token, unique |
+| `system.idempotency_records.request_fingerprint` | `varchar(64)` HMAC-SHA256 under `Auth:IdempotencyFingerprintKey`, so a password is never stored even as a plain hash |
+| `system.idempotency_records.response_payload`, `system.audit_events.changes` | `jsonb`. Audit `changes` never contains passwords, hashes, tokens or notes text |
+| `accounts.user_profiles.full_name` | `varchar(100)` |
+

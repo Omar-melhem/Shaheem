@@ -1,0 +1,154 @@
+[
+  {
+    "name": "Microsoft.AspNetCore.App",
+    "scope": "shared framework",
+    "versionPolicy": "10.x matching net10.0",
+    "purpose": "Controllers, Identity core, SignalR, authorization, DI, logging, options, hosting, health checks, rate limiting and antiforgery. Not a collection of separate NuGet installs.",
+    "usedBy": "ControllerBase; ShahmHub; CompositionRoot; workers",
+    "source": "https://learn.microsoft.com/en-us/aspnet/core/fundamentals/?view=aspnetcore-10.0"
+  },
+  {
+    "name": "Microsoft.AspNetCore.Authentication.JwtBearer",
+    "scope": "runtime NuGet",
+    "versionPolicy": "10.x compatible patch",
+    "purpose": "Bearer validation for REST and SignalR; explicit session checks still required.",
+    "usedBy": "CompositionRoot; ActiveSessionMiddleware",
+    "source": "https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0"
+  },
+  {
+    "name": "Microsoft.AspNetCore.Identity.EntityFrameworkCore",
+    "scope": "runtime NuGet",
+    "versionPolicy": "10.x compatible patch",
+    "purpose": "Identity user/role stores on the same transaction/context.",
+    "usedBy": "IdentityGateway; ShahmDbContext",
+    "source": "https://learn.microsoft.com/en-us/aspnet/core/security/authentication/customize-identity-model?view=aspnetcore-10.0"
+  },
+  {
+    "name": "Microsoft.AspNetCore.OpenApi",
+    "scope": "runtime / contract generation NuGet",
+    "versionPolicy": "10.x compatible patch",
+    "purpose": "First-party controller OpenAPI generation; access to schema endpoint can be environment-controlled.",
+    "usedBy": "CompositionRoot; all controllers",
+    "source": "https://learn.microsoft.com/en-us/aspnet/core/fundamentals/openapi/overview?view=aspnetcore-10.0"
+  },
+  {
+    "name": "Microsoft.EntityFrameworkCore",
+    "scope": "runtime NuGet",
+    "versionPolicy": "10.x, align all EF packages",
+    "purpose": "DbContext, configurations, projection and transactions.",
+    "usedBy": "ShahmDbContext; EF stores; configuration classes",
+    "source": "https://learn.microsoft.com/en-us/ef/core/"
+  },
+  {
+    "name": "Npgsql.EntityFrameworkCore.PostgreSQL",
+    "scope": "runtime NuGet",
+    "versionPolicy": "10.x matching EF Core major",
+    "purpose": "PostgreSQL provider. Npgsql ADO.NET driver is a runtime dependency; pin compatible resolved version.",
+    "usedBy": "ShahmDbContext; EF stores",
+    "source": "https://www.npgsql.org/efcore/"
+  },
+  {
+    "name": "Npgsql.EntityFrameworkCore.PostgreSQL.NetTopologySuite",
+    "scope": "runtime NuGet",
+    "versionPolicy": "Provider-compatible 10.x",
+    "purpose": "PostGIS geography mapping and translated spatial operations. Includes lower-level Npgsql.NetTopologySuite dependency.",
+    "usedBy": "ShahmDbContext; EfDispatchStore; GeoPointConverter",
+    "source": "https://www.npgsql.org/efcore/mapping/nts.html"
+  },
+  {
+    "name": "NetTopologySuite",
+    "scope": "runtime NuGet",
+    "versionPolicy": "Provider-compatible stable, pin at implementation",
+    "purpose": "Point representation, SRID 4326; spatial distances should be evaluated by PostGIS.",
+    "usedBy": "GeoPointConverter; persistence mappings",
+    "source": "https://www.npgsql.org/efcore/mapping/nts.html"
+  },
+  {
+    "name": "FirebaseAdmin",
+    "scope": "runtime NuGet",
+    "versionPolicy": "Stable compatible with target runtime, pin at implementation",
+    "purpose": "FCM server sending only. Do not add Firebase Authentication or database as a second backend.",
+    "usedBy": "FirebasePushSender; FirebaseMessaging",
+    "source": "https://firebase.google.com/docs/admin/setup"
+  },
+  {
+    "name": "Google.Apis.Auth",
+    "scope": "runtime NuGet / SDK dependency",
+    "versionPolicy": "FirebaseAdmin-compatible stable",
+    "purpose": "GoogleCredential / application default credentials for server messaging.",
+    "usedBy": "FirebasePushSender; composition root",
+    "source": "https://firebase.google.com/docs/admin/setup"
+  },
+  {
+    "name": "Microsoft.IdentityModel.JsonWebTokens + Microsoft.IdentityModel.Tokens",
+    "scope": "runtime NuGet",
+    "versionPolicy": "JwtBearer-compatible stable",
+    "purpose": "JWT creation/signing types; align dependency versions with JwtBearer. No custom token cryptography.",
+    "usedBy": "JwtTokenIssuer",
+    "source": "https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0"
+  },
+  {
+    "name": "Microsoft.Extensions.Http.Resilience",
+    "scope": "runtime NuGet",
+    "versionPolicy": "Target-compatible stable",
+    "purpose": "HttpClient timeouts, circuit breaker, bounded retry for safe provider calls; uses Polly transitively. No blind retries of business commands.",
+    "usedBy": "GoogleRoutesClient; CompositionRoot",
+    "source": "https://learn.microsoft.com/en-us/dotnet/core/resilience/http-resilience"
+  },
+  {
+    "name": "System.* / .NET base class library",
+    "scope": "runtime built-in",
+    "versionPolicy": "net10.0",
+    "purpose": "HttpClient, JsonDocument/System.Text.Json, TimeProvider, cryptographic RNG/hash, collections and cancellation. No extra JSON or date-time package required.",
+    "usedBy": "DTOs; JwtTokenIssuer; GoogleRoutesClient; workers",
+    "source": "https://learn.microsoft.com/en-us/dotnet/api/?view=net-10.0"
+  },
+  {
+    "name": "Microsoft.EntityFrameworkCore.Design + dotnet-ef",
+    "scope": "development only",
+    "versionPolicy": "Same EF Core major/compatible patch",
+    "purpose": "Migrations tooling and IDesignTimeDbContextFactory; PrivateAssets=all for Design. Not a deployed worker.",
+    "usedBy": "ShahmDbContextFactory",
+    "source": "https://learn.microsoft.com/en-us/ef/core/cli/dotnet"
+  },
+  {
+    "name": "Microsoft.AspNetCore.Mvc.Testing + xunit.v3",
+    "scope": "test only",
+    "versionPolicy": "Host-major compatible / stable pin",
+    "purpose": "HTTP/auth/DTO integration tests and deterministic domain tests.",
+    "usedBy": "Future backend test projects; no production classes",
+    "source": "https://learn.microsoft.com/en-us/aspnet/core/test/integration-tests?view=aspnetcore-10.0"
+  },
+  {
+    "name": "Testcontainers.PostgreSql",
+    "scope": "test only",
+    "versionPolicy": "Stable pin; PostgreSQL/PostGIS image pinned separately",
+    "purpose": "Run real database locking/spatial/constraint tests; configure a PostGIS-enabled image and enable extension.",
+    "usedBy": "Future transaction integration tests",
+    "source": "https://dotnet.testcontainers.org/modules/postgres/"
+  },
+  {
+    "name": "OpenAPI Generator",
+    "scope": "build-time tool",
+    "versionPolicy": "Pin generator and templates after contract smoke tests",
+    "purpose": "Generate Dart and TypeScript-fetch clients. Not a .NET runtime library.",
+    "usedBy": "Client build pipelines",
+    "source": "https://openapi-generator.tech/docs/generators/dart/"
+  },
+  {
+    "name": "@microsoft/signalr",
+    "scope": "web client package",
+    "versionPolicy": "Match supported server protocol; pin in web lockfile",
+    "purpose": "Foreground identifier hints for Admin/Merchant. Not a NuGet server dependency.",
+    "usedBy": "AdminWebClient; MerchantWebClient",
+    "source": "https://learn.microsoft.com/en-us/aspnet/core/signalr/javascript-client?view=aspnetcore-10.0"
+  },
+  {
+    "name": "firebase_messaging + google_maps_flutter",
+    "scope": "Flutter client packages",
+    "versionPolicy": "Use project-compatible locked versions",
+    "purpose": "FCM reception and map rendering; not backend packages. Flutter SignalR client library selection remains a client implementation decision.",
+    "usedBy": "CaptainFlutterClient",
+    "source": "https://firebase.google.com/docs/cloud-messaging/flutter/client"
+  }
+]

@@ -1,6 +1,6 @@
 # Evolution of the database design
 
-Nothing here has been executed: there is no SQL, no EF Core migration and no database. Each entry changes the **proposal**.
+Entries up to 2026-12-02 change the **proposal** only. From 2026-12-04 the first EF Core migration (`AuthIdentityR1`) exists and has been applied **only to disposable local/test databases**. No production database exists.
 
 ## 2026-12-02 — alignment with the owner decisions (this repository's first database docs)
 
@@ -38,10 +38,29 @@ Source: owner handoff `SHAHM_AREAS_CAPTAINS_2026-12-02` (R3). Stored at [`erd/`]
 
 Net: +0 columns, 0 tables.
 
+## 2026-12-04 — first migration `AuthIdentityR1` (authentication slice)
+
+Task record: [`../changes/2026-12-04-auth-identity.md`](../changes/2026-12-04-auth-identity.md). Migration `20261204204606_AuthIdentityR1` (EF Core 10.0.15, Npgsql 10.0.4, snake_case naming). Reviewed idempotent SQL: `backend/shahm/Platform/Persistence/Migrations/sql/AuthIdentityR1.idempotent.sql`. Editable diagram of what was created: [`erd/SHAHM_DATABASE_IMPLEMENTED_2026-12-04_R1-auth.drawio`](erd/SHAHM_DATABASE_IMPLEMENTED_2026-12-04_R1-auth.drawio).
+
+| Change | Reason |
+|---|---|
+| **Implemented** 11 designed tables: `auth.users`, `roles`, `user_roles`, `user_sessions`, `refresh_tokens`; `accounts.user_profiles`, `captains`; `finance.wallets`; `tracking.captain_availability`; `system.idempotency_records`, `audit_events` | Needed for sign-in, sessions and Admin account commands (create Captain, reset, suspend), with their wallet, availability, audit and idempotency rows |
+| **Deferred** `accounts.captains.work_governorate_id` and `system.idempotency_records.target_order_id` | Their parent tables (`reference.governorates`, `orders.orders`) do not exist yet. Each column is added by the migration that creates its parent |
+| **Added, proposed (D-P45)** `auth.username_reservations` (3 columns) | `UNIQUE(normalized_username)` protects only live rows. A permanent reservation table is the mechanism proposed for "never reuse". It is enabled only under the local/test policy profile until the owner decides |
+| **Added, framework** `auth.user_claims`, `user_logins`, `user_tokens`, `role_claims` | Required by the ASP.NET Identity store (schema version 1). Unused by R1 features; FKs re-declared RESTRICT |
+| **Seeded** `auth.roles`: Admin, Merchant, Captain (fixed IDs) | Roles are reference data |
+| **Constraints** as listed in [`RELATIONSHIPS_AND_CONSTRAINTS.md` → Implemented R1](RELATIONSHIPS_AND_CONSTRAINTS.md#implemented-r1-authidentityr1) | All FKs RESTRICT; one role per user; one live Captain device session; idempotency key uniqueness |
+
+The design counts (32 + 6) are unchanged except for the proposed `auth.username_reservations`, which awaits D-P45. R3 in `erd/` remains the full design. The R1 diagram shows only what the migration created.
+
+### Verification
+
+Applied to a fresh database and re-applied as a no-op (the migration history is checked). `dotnet ef migrations has-pending-model-changes` reports no drift. 53 integration tests ran against PostgreSQL 18.4, each test class on a newly migrated database. See [`../quality/VERIFICATION.md`](../quality/VERIFICATION.md).
+
 ## Implementation status
 
 | Item | Status |
 |---|---|
-| PostgreSQL schema / migrations | Not started (no Web API project) |
+| PostgreSQL schema / migrations | **R1 only**: `AuthIdentityR1` (16 tables), applied to disposable local/test databases. No production migration |
 | Seed/reference data | None; the owner enters governorates/areas manually (no official list invented) |
 | Legacy data migration (web prototype localStorage → DB) | Not applicable yet; the prototype's saved data is browser-only demo data |

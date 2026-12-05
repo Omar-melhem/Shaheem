@@ -1,0 +1,137 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Shahm.Modules.Identity.Contracts;
+using Shahm.Modules.Identity.Domain;
+using Shahm.Platform.Persistence;
+
+namespace Shahm.IntegrationTests.Infrastructure;
+
+/// <summary>Credentials returned by a successful sign-in.</summary>
+public sealed record SignedIn(string AccessToken, string? RefreshToken, string? RefreshCookie, Guid UserId, JsonElement Body);
+
+/// <summary>Request helpers and direct database seeding for the integration tests.</summary>
+public static class ApiClient
+{
+    public const string StrongPassword = "silver lantern harbor 7319";
+
+    public static HttpClient Client(this ShahmApiFactory factory) =>
+        factory.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = false, BaseAddress = new Uri("https://localhost") });
+
+    public static string NewUsername(string prefix = "u") => prefix + Guid.NewGuid().ToString("N")[..10];
+
+    /// <summary>Creates an identity directly through the real provisioning contract (fixture path).</summary>
+    public static async Task<Guid> SeedAccountAsync(this ShahmApiFactory factory, string role, string username, string password = StrongPassword, bool active = true)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ShahmDbContext>();
+        var provisioning = scope.ServiceProvider.GetRequiredService<IAccountProvisioning>();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var (identity, failure) = await provisioning.CreateAsync(username, password, role, "Test " + role, null, CancellationToken.None);
+        if (failure is not null) throw new InvalidOperationException("Seed failed: " + failure.Kind.Code);
+        await db.SaveChangesAsync();
+        if (!active) await db.Users.Where(u => u.Id == identity!.UserId).ExecuteUpdateAsync(u => u.SetProperty(x => x.IsActive, false));
+        await tx.CommitAsync();
+        return identity!.UserId;
+    }
+
+    public static HttpRequestMessage LoginRequest(string username, string password, string clientType, string? origin = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+        {
+            Content = JsonContent.Create(new { username, password, clientType }),
+        };
+        if (origin is not null) request.Headers.Add("Origin", origin);
+        return request;
+    }
+
+    public static async Task<SignedIn> LoginAsync(this HttpClient client, string username, string password, string clientType)
+    {
+        var origin = clientType == ClientTypes.CaptainMobile ? null : ShahmApiFactory.AdminOrigin;
+        using var response = await client.SendAsync(LoginRequest(username, password, clientType, origin));
+        var text = await response.Content.ReadAsStringAsync();
+        if (response.StatusCode != HttpStatusCode.OK) throw new InvalidOperationException($"Login failed: {(int)response.StatusCode} {text}");
+        var body = JsonDocument.Parse(text).RootElement;
+        return new SignedIn(
+            body.GetProperty("accessToken").GetString()!,
+            body.TryGetProperty("refreshToken", out var r) ? r.GetString() : null,
+            RefreshCookieValue(response),
+            body.GetProperty("user").GetProperty("userId").GetGuid(),
+            body);
+    }
+
+    public static string? RefreshCookieValue(HttpResponseMessage response)
+    {
+        if (!response.Headers.TryGetValues("Set-Cookie", out var cookies)) return null;
+        var cookie = cookies.FirstOrDefault(c => c.StartsWith("__Host-shahm_refresh=", StringComparison.Ordinal));
+        return cookie?.Split(';')[0]["__Host-shahm_refresh=".Length..];
+    }
+
+    public static HttpRequestMessage Authorized(HttpMethod method, string path, string accessToken, object? body = null, string? idempotencyKey = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        if (idempotencyKey is not null) request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    public static HttpRequestMessage NativeRefresh(string refreshToken) =>
+        new(HttpMethod.Post, "/api/v1/auth/refresh") { Content = JsonContent.Create(new { refreshToken }) };
+
+    public static HttpRequestMessage BrowserRefresh(string cookie, bool csrf = true, string? origin = ShahmApiFactory.AdminOrigin)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
+        request.Headers.Add("Cookie", "__Host-shahm_refresh=" + cookie);
+        if (origin is not null) request.Headers.Add("Origin", origin);
+        if (csrf) request.Headers.Add("X-Shahm-Csrf", "1");
+        return request;
+    }
+
+    /// <summary>Browser logout: bearer token, refresh cookie, and (by default) an allowed Origin plus the CSRF header.</summary>
+    public static HttpRequestMessage BrowserLogout(string accessToken, string? cookie, bool csrf = true, string? origin = ShahmApiFactory.AdminOrigin)
+    {
+        var request = Authorized(HttpMethod.Post, "/api/v1/auth/logout", accessToken);
+        if (cookie is not null) request.Headers.Add("Cookie", "__Host-shahm_refresh=" + cookie);
+        if (origin is not null) request.Headers.Add("Origin", origin);
+        if (csrf) request.Headers.Add("X-Shahm-Csrf", "1");
+        return request;
+    }
+
+    /// <summary>Native (Captain app) logout: bearer token only, never an Origin header.</summary>
+    public static HttpRequestMessage NativeLogout(string accessToken) => Authorized(HttpMethod.Post, "/api/v1/auth/logout", accessToken);
+
+    public static async Task<JsonElement> ProblemAsync(this HttpResponseMessage response)
+    {
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+    }
+
+    /// <summary>Asserts the full RFC 9457 shape and returns the body.</summary>
+    public static async Task<JsonElement> AssertProblemAsync(this HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        Assert.Equal(status, response.StatusCode);
+        var problem = await response.ProblemAsync();
+        Assert.Equal(code, problem.GetProperty("code").GetString());
+        Assert.Equal((int)status, problem.GetProperty("status").GetInt32());
+        Assert.Equal("urn:shahm:problem:" + code.Replace('_', '-'), problem.GetProperty("type").GetString());
+        Assert.False(string.IsNullOrEmpty(problem.GetProperty("title").GetString()));
+        Assert.False(string.IsNullOrEmpty(problem.GetProperty("traceId").GetString()));
+        return problem;
+    }
+
+    public static async Task<T> WithDbAsync<T>(this ShahmApiFactory factory, Func<ShahmDbContext, Task<T>> query)
+    {
+        using var scope = factory.Services.CreateScope();
+        return await query(scope.ServiceProvider.GetRequiredService<ShahmDbContext>());
+    }
+
+    public static async Task<string?> PasswordHashAsync(this ShahmApiFactory factory, Guid userId) =>
+        await factory.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.PasswordHash).SingleAsync());
+
+    public static UserManager<ShahmUser> Users(this IServiceScope scope) => scope.ServiceProvider.GetRequiredService<UserManager<ShahmUser>>();
+}

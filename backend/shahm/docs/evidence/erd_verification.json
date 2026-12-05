@@ -1,0 +1,111 @@
+{
+  "file": "/Users/yousef_hamdan/Documents/Codex/2026-12-02/files-mentioned-by-the-user-shahm/outputs/SHAHM_BACKEND_DESIGN_R4_1_2026-12-03/erd/SHAHM_DATABASE_ERD_2026-12-03_R4_1.drawio",
+  "pages": 12,
+  "physical_tables": 32,
+  "read_models": 6,
+  "attributes": 305,
+  "foreign_keys": 63,
+  "master_fk_edges": 63,
+  "editable_master_field_cells": 253,
+  "pages_detail": [
+    {
+      "id": "p00",
+      "name": "00 START — دليل الرسم",
+      "entities": 0,
+      "foreign_key_edges": 0,
+      "width": 2200,
+      "height": 1680
+    },
+    {
+      "id": "p01",
+      "name": "01 MASTER — جميع الجداول",
+      "entities": 32,
+      "foreign_key_edges": 63,
+      "width": 5580,
+      "height": 3300
+    },
+    {
+      "id": "p02",
+      "name": "02 AUTH — الدخول والأدوار",
+      "entities": 7,
+      "foreign_key_edges": 8,
+      "width": 2520,
+      "height": 1433
+    },
+    {
+      "id": "p03",
+      "name": "03 MERCHANT — التاجر والأسعار",
+      "entities": 8,
+      "foreign_key_edges": 14,
+      "width": 2520,
+      "height": 1520
+    },
+    {
+      "id": "p04",
+      "name": "04 CAPTAIN — الكابتن والموقع",
+      "entities": 7,
+      "foreign_key_edges": 8,
+      "width": 2520,
+      "height": 1215
+    },
+    {
+      "id": "p05",
+      "name": "05 ORDERS — الطلب وسجلاته",
+      "entities": 10,
+      "foreign_key_edges": 16,
+      "width": 2520,
+      "height": 1741
+    },
+    {
+      "id": "p06",
+      "name": "06 DISPATCH — توزيع الطلبات",
+      "entities": 7,
+      "foreign_key_edges": 6,
+      "width": 2520,
+      "height": 1360
+    },
+    {
+      "id": "p07",
+      "name": "07 WALLET — المحفظة والعمولة",
+      "entities": 7,
+      "foreign_key_edges": 8,
+      "width": 2520,
+      "height": 1302
+    },
+    {
+      "id": "p08",
+      "name": "08 PLATFORM — الموثوقية والتدقيق",
+      "entities": 6,
+      "foreign_key_edges": 5,
+      "width": 2520,
+      "height": 1233
+    },
+    {
+      "id": "p09",
+      "name": "09 READ MODELS — قراءات مشتقة",
+      "entities": 6,
+      "foreign_key_edges": 0,
+      "width": 2520,
+      "height": 1702
+    },
+    {
+      "id": "p10",
+      "name": "10 RULES — القرارات المعتمدة",
+      "entities": 0,
+      "foreign_key_edges": 0,
+      "width": 2520,
+      "height": 2815
+    },
+    {
+      "id": "p11",
+      "name": "11 R4.1 CONSTRAINTS — القيود والمقترحات المفتوحة",
+      "entities": 0,
+      "foreign_key_edges": 0,
+      "width": 2520,
+      "height": 3348
+    }
+  ],
+  "entity_overlap_check": "passed",
+  "edge_endpoint_check": "passed",
+  "xml_parse": "passed"
+}
