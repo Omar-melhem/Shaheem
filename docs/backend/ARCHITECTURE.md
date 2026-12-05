@@ -1,69 +1,113 @@
-# Backend architecture (approved direction; R1 authentication implemented)
+# Backend architecture
 
-Approved (D-A53–D-A56, D-A97): ASP.NET Core Web API, ASP.NET Identity, PostgreSQL via EF Core Npgsql (PostGIS for points), REST under `/api/v1` described by OpenAPI, generated typed Dart and TypeScript clients, RFC 9457 Problem Details with stable codes, SignalR for foreground events, FCM/APNs as "re-read" hints, a lightweight transactional outbox and idempotent business commands. No mandatory CQRS or microservices.
+Status labels used here: **approved** (owner register), **implemented** (source in `backend/shahm/`), **placeholder** (folder only), **planned/design** (R4.1 package or this documentation; not code).
 
-## Project and folder layout (one deployable)
+## Approved direction
 
-The backend is **one ASP.NET Core Web project** at [`backend/shahm/shahm.csproj`](../../backend/shahm/shahm.csproj) (`Microsoft.NET.Sdk.Web`, `net10.0`, entry point `backend/shahm/Program.cs`). Code is organized by business module inside that project, following the R4.1 class design ([`backend/shahm/docs/02_CLASS_DIAGRAM_R4_1.md`](../../backend/shahm/docs/02_CLASS_DIAGRAM_R4_1.md)). Folders were created on 2026-12-04 ([task record](../changes/2026-12-04-backend-folder-structure.md)). The R1 authentication slice ([task record](../changes/2026-12-04-auth-identity.md)) added code to `Identity`, `Accounts`, `Finance`, `Tracking`, `Orders` and `Platform`. `Catalogue`, `Pricing` and `Dispatch` are still placeholders.
+D-A53–D-A56 and D-A97 (register §1.1, §1.6) approve:
+- ASP.NET Core Web API with ASP.NET Identity.
+- PostgreSQL through EF Core Npgsql (PostGIS for points when location storage arrives).
+- REST under `/api/v1`, described by an authoritative OpenAPI document, with generated, vetted Dart and TypeScript clients.
+- RFC 9457 Problem Details with stable codes.
+- SignalR in the foreground and FCM/APNs as "re-read" hints, with REST/PostgreSQL authoritative.
+- A lightweight PostgreSQL transactional outbox and idempotent business commands.
+
+Neither full CQRS nor microservices is required.
+
+## One deployable: a modular monolith (implemented)
+
+- **The backend is one ASP.NET Core Web project**, [`backend/shahm/shahm.csproj`](../../backend/shahm/shahm.csproj): `Microsoft.NET.Sdk.Web`, `net10.0`. EF Core 10.0.15 / Npgsql 10.0.4 per the [R1 record](../changes/2026-12-04-auth-identity.md).
+  - Entry point: `backend/shahm/Program.cs`. It runs the API, or runs the offline `bootstrap-admin` command when that is the first argument.
+- **One shared PostgreSQL database and one `ShahmDbContext`.** Each module contributes `IEntityTypeConfiguration` classes for the schema it owns.
+- **The code shape follows the R4.1 class design** ([walkthrough](../../backend/shahm/docs/02_CLASS_DIAGRAM_R4_1.md)): module folders, feature folders per use case, and narrow `Contracts/` ports.
+  - A split into class libraries or a separate worker deployment is a later option. It is justified only by proven boundaries or measured load ([R4.1 research](../../backend/shahm/docs/04_ARCHITECTURE_RESEARCH_AND_OPERATIONS.md#alternatives-considered)).
+- **History:** the folders were created on 2026-12-04 ([record](../changes/2026-12-04-backend-folder-structure.md)) and R1 added code the same day ([record](../changes/2026-12-04-auth-identity.md)).
 
 ```text
 backend/
-├── .gitignore              # bin/ and obj/ for every backend project
-├── shahm/                  # the single Web project (deployable)
-│   ├── Program.cs          # API host; `bootstrap-admin` runs the offline CLI instead
+├── .gitignore                 # bin/, obj/, .local/, TestResults/
+├── shahm/                     # the single Web project (deployable)
+│   ├── Program.cs             # API host; `bootstrap-admin` runs the offline CLI instead
 │   ├── shahm.csproj
-│   ├── appsettings*.json   # no secrets; Development selects the local-test policy profile
-│   ├── docs/               # R4.1 design handoff package (ERD, class diagram, catalogs)
-│   ├── Modules/
-│   │   ├── Identity/
-│   │   ├── Accounts/
-│   │   ├── Catalogue/
-│   │   │   ├── Contracts/        # interfaces other modules may use
-│   │   │   ├── Domain/           # entities and rules, no ASP.NET/EF references
-│   │   │   ├── Features/         # one folder per use case: Features/<UseCase>/
-│   │   │   ├── Infrastructure/   # EF configuration and owned stores
-│   │   │   └── Queries/          # read-only projections for display
-│   │   ├── Pricing/
-│   │   ├── Orders/
-│   │   ├── Dispatch/
-│   │   ├── Tracking/
-│   │   └── Finance/
-│   └── Platform/           # Persistence (DbContext, migrations, SQL), Problems, Idempotency,
-│                           # Audit, Hosting (pipeline, health, OpenAPI), Cli (bootstrap-admin)
-├── .local/                 # git-ignored: local PostgreSQL cluster (scripts/local-postgres.sh)
-├── scripts/local-postgres.sh  # reproducible local PostgreSQL: up / secrets / migrate / status / down / reset
-├── dotnet-tools.json       # dotnet-ef 10.0.15 (local tool)
-├── global.json             # dotnet test uses Microsoft.Testing.Platform
-└── tests/                  # test sources outside the Web project's source tree
-    ├── Architecture/       # boundary checks (planned)
-    └── Integration/        # Shahm.IntegrationTests: real disposable PostgreSQL (R1)
+│   ├── appsettings.json       # no policy profile → refuses to start until one is configured
+│   ├── appsettings.Development.json   # local-test profile (published image excludes this file)
+│   ├── appsettings.Staging.json       # staging profile (uncommitted Staging work)
+│   ├── docs/                  # R4.1 design handoff package (reference only; checksummed)
+│   ├── Modules/<Module>/{Contracts,Domain,Features/<UseCase>,Infrastructure,Queries}/
+│   └── Platform/              # Persistence, Problems, Idempotency, Audit, Hosting, Cli
+├── scripts/local-postgres.sh  # disposable local PostgreSQL (127.0.0.1:55432)
+├── scripts/team-access-token.sh   # Staging team token (uncommitted)
+├── deploy/staging/runtime-grants.sql  # Staging runtime grants (uncommitted)
+├── Dockerfile, .dockerignore  # Staging image (uncommitted)
+├── dotnet-tools.json, global.json
+└── tests/
+    ├── Architecture/          # placeholder: boundary tests not written
+    └── Integration/           # Shahm.IntegrationTests (real disposable PostgreSQL)
 ```
 
-Modules get the subfolders (`Contracts/`, `Domain/`, `Features/<UseCase>/`, `Infrastructure/`, `Queries/`) when their first use case needs them. R1 uses `Identity/{Contracts,Domain,Features/{Sessions,AdminAccounts,BootstrapAdmin},Infrastructure,Security}` and `Accounts/{Domain,Features/CreateCaptain,Infrastructure}`.
+Subfolders appear when a use case needs them.
 
-### Cross-module rules in R1
+## Module ownership and current state
 
-- **One `ShahmDbContext`** for all modules. Each module contributes its own `IEntityTypeConfiguration` classes and owns its schema. A command runs in one database transaction opened by the feature handler (or by `IdempotentCommandRunner`), so the identity, role, profile, reservation, Captain, wallet, availability, audit and idempotency rows commit or roll back together.
-- Other modules are reached only through `Contracts/` ports. `IAccountProvisioning` belongs to Identity. Finance owns `ICaptainWalletProvisioner`, Tracking owns `ICaptainAvailabilityProvisioner`, and Orders owns `ICaptainActiveDeliveryReader`. The Orders implementation returns "no active delivery" only while the orders tables do not exist, and throws (fails closed) if they appear without a real implementation.
-- Every endpoint inside `/api/v1` requires authentication unless it is explicitly `AllowAnonymous` (login and refresh). The `/api/v1/admin` group requires the Admin role.
-- `ShahmExceptionHandler` maps named database constraints and PostgreSQL error codes to stable problem codes, and maps an unavailable database to 503. Logs never contain request bodies, passwords, tokens, cookies, `Authorization` headers or connection strings.
+| Module | Owns (schemas) | State | What exists / what is planned |
+|---|---|---|---|
+| `Identity` | `auth.*`, `accounts.user_profiles` | **Implemented (R1; extended R2)** | Users, roles, sessions, refresh rotation, username reservations, lockout, the login/refresh/logout/me routes, Admin password reset and status, and the `bootstrap-admin` service. Port `IAccountProvisioning` (R2 adds `RenameAsync`, which keeps the old reservation and reserves the new name, and `SetFullNameAsync`). Planned: push registrations and the deletion request. No order-ownership logic |
+| `Accounts` | `accounts.captains`, `accounts.merchants`, `accounts.merchant_pickup_locations` | **Implemented (R1 + R2)** | Create Captain (`Features/CreateCaptain`), phone normalization (R1). R2: `Features/Captains` (list, detail, profile edit without password, rating and notes, own profile), `Features/Merchants` (provisioning behind its gate, edit, pickup point as PostGIS `geography(Point,4326)`, own account). Each branch is an independent Merchant account (D-A94) |
+| `Finance` | `finance.wallets`; planned commission setting, recharges, ledger | **Port only (R1)** | `ICaptainWalletProvisioner` creates a 0-fils wallet for a new Captain. Planned: ledger, recharge, commission debit (D-A84) |
+| `Tracking` | `tracking.captain_availability`; planned latest location | **Port only (R1)** | `ICaptainAvailabilityProvisioner` creates an unavailable row (D-A87). Planned: availability command, latest valid sample, pickup route (D-A57, D-A96) |
+| `Orders` | planned `orders.*` | **Port only (R1)** | `ICaptainActiveDeliveryReader` reports "no active delivery" only while no orders tables exist, and throws (fails closed) if they appear without a real implementation. Planned: state machine, arrival, cancellation, scheduled commitments |
+| `Catalogue` | `reference.*` | **Implemented (R2)** | Governorate → Area → Subdivision, one child level (trigger), Admin-managed (**D-A94**); seeded Merchant categories (read only); aliases/notes; sibling-scoped normalized names enforced by a unique index; area bundles with preview/commit (D-A100). `AreaNames` serializes area writes per governorate with an advisory lock |
+| `Pricing` | `pricing.*` | **Implemented (R2)** | Coverage and price as independent facts, unified counters, price copy with preview/commit, the Merchant's orderable destinations (D-A95). Separate folder from `Catalogue`, same deployable |
+| `Dispatch` | planned `dispatch.*` | **Placeholder** | Offers, attempts, batches, Admin hand-off, worker (D-A93) |
+| `Platform/` | `system.*` | **Implemented (R1 parts; R2 additions)** | Persistence (`ShahmDbContext`, migrations R1 and R2, reviewed SQL, `CatalogueSql`), `Hosting/RequestHelpers` (path id parsing, plan versions), Problems (catalog and exception mapping), Idempotency, Audit, Hosting (pipeline, health, OpenAPI, trusted proxies, team access), Cli. Planned: outbox, realtime transport, observability |
 
-## Module responsibilities
+## Cross-module rules
 
-| Module (folder) | Owns (schemas) | Notes |
-|---|---|---|
-| `Modules/Identity` | `auth.*`, `accounts.user_profiles` | Users, sessions, refresh rotation, push registrations, credential reset. No order-ownership logic |
-| `Modules/Accounts` | `accounts.merchants`, `merchant_pickup_locations`, `captains` | Merchant branches, pickup points, Captain business data |
-| `Modules/Catalogue` | `reference.*` | Governorate → Area → Subdivision (one child level, D-A88), merchant categories, aliases/notes, area bundles (D-A100) |
-| `Modules/Pricing` | `pricing.*` | Per-merchant destination price and coverage as two independent facts; copy pricing (D-A95). Separate folder from `Catalogue`, same deployable |
-| `Modules/Orders` | `orders.*` | State machine, arrival, cancellation, scheduled commitments |
-| `Modules/Dispatch` | `dispatch.*` | Offers, attempts, batches, Admin hand-off, background worker |
-| `Modules/Tracking` | `tracking.*` | Availability and latest valid sample only |
-| `Modules/Finance` | `finance.*` | Commission setting, wallets, recharges, ledger. Finance owns financial writes |
-| `Platform/` | `system.*` | Unit of work, idempotency, outbox, audit, realtime transport, health, observability. Business rules stay in the owning module |
+### Implemented in R1
 
-Rules: sensitive transitions are POST **business commands** (accept, arrive, pick up, start, complete, cancel, confirm commitment, start commitment, recharge, rate); ordinary data uses resource GET/PATCH. The server clock stamps every business time. Each command runs in one transaction with the locks described in [`../database/BUSINESS_TRANSACTIONS.md`](../database/BUSINESS_TRANSACTIONS.md). Other modules use a module only through its `Contracts/`.
+- **The scoped transaction:** a command runs in one database transaction, opened by the feature handler or by `IdempotentCommandRunner`.
+  - Create Captain writes the identity, role, profile, username reservation, Captain row, wallet, availability, audit and idempotency record in it, and they commit or roll back together.
+  - Ports receive the same scoped `ShahmDbContext`. None opens a second connection.
+- **Other modules are reached only through `Contracts/` ports** (listed in the table above). R1 has no architecture tests enforcing this yet (`tests/Architecture/` is empty).
+- **Deny by default:** every `/api/v1` route requires an authenticated session unless it is explicitly `AllowAnonymous` (login and refresh). `/api/v1/admin` requires the Admin role.
+- **Errors and logging:** `ShahmExceptionHandler` maps named constraints and PostgreSQL error codes to stable problem codes, and an unavailable database to 503. Logs never contain request bodies, passwords, tokens, cookies, `Authorization` headers or connection strings.
+- **R2 additions:** the Merchant and Captain role groups (`/api/v1/merchant`, `/api/v1/captain`) with own-resource reads resolved from the session. Read queries in `Pricing` and `Accounts` read Catalogue and Identity entities through the shared `ShahmDbContext` (joins for display and checks); account creation and renames go through the Identity port `IAccountProvisioning`. A read-only port layer between modules is not built yet. Named constraint and trigger violations from R2 map to `area_name_conflict` or `concurrent_update`.
+- **Migrations never run inside the Web process.** They are applied as an operator step from reviewed SQL or `dotnet ef`.
 
-Pending product decisions (D-P44–D-P54, C4, C6, E2, E5, E8) stay open; the folder layout does not settle any of them.
+### Planned (R4.1 design material, not implemented)
 
-The separate `shahem/` repository (console project `shahem_backend`) is preserved as is. It is not the backend starting point; its fate is a separate owner decision.
+- **Read/write boundary:** display queries use a read-only `IReadDb` projection path. Commands use the write context, and private resource access, session revocation and post-write reads stay on the primary ([class design](../../backend/shahm/docs/02_CLASS_DIAGRAM_R4_1.md#code-ownership-and-deployment-shape)).
+- **Order commands** use the locks and commit sets in [`03_BUSINESS_RULES_AND_TRANSACTIONS.md`](../../backend/shahm/docs/03_BUSINESS_RULES_AND_TRANSACTIONS.md#command-atomicity-and-failure-outcomes) and [`../database/BUSINESS_TRANSACTIONS.md`](../database/BUSINESS_TRANSACTIONS.md).
+- **Outbox:** written in the business transaction and delivered after commit through token-fenced leases. Realtime and workers are described in [`REALTIME_AND_BACKGROUND_JOBS.md`](REALTIME_AND_BACKGROUND_JOBS.md).
+- **Hosted workers** run alongside the API at first.
+
+## HTTP method convention
+
+D-A54 approves:
+- **POST business commands** for sensitive order transitions: accept, arrive, pick up, start delivery, complete, cancel, confirm commitment, start commitment.
+- **POST** for wallet recharge, which is an append-only financial command.
+- **Standard GET/PATCH** for safe reads and field edits.
+
+The server clock stamps every business time.
+
+The earlier sentence here, that every business command including *rate* is POST, was wrong. Two sources disagree with it:
+
+| Source | What it shows |
+|---|---|
+| Implemented source (R1) | Account commands are POST (`/admin/captains`, `/password-reset`, `/status`) |
+| R4.1 [API catalog](../../backend/shahm/docs/reference/API_CATALOG.md) (design) | **PUT** for set-value resources: `PUT /admin/captains/{captainId}/rating`, price, coverage, availability, location and push registration. **PATCH** for profile edits. **POST** for previews that never write: area bundle preview, pricing copy preview |
+| [`API_CONTRACTS.md`](API_CONTRACTS.md#proposed-business-routes-not-implemented) | Already proposes `PUT …/rating` |
+
+The rating route stays a proposed PUT. The final method for each route is fixed when its OpenAPI operation is written.
+
+## Design material and studies (dated; not commitments)
+
+| Material | Status |
+|---|---|
+| R4.1 ERD, class diagram, 80-operation API catalog (2026-12-03) | Proposed design baseline for later slices. The repository's canonical ERD is still R3 (`../database/erd/`). R4.1 drift is listed in the [alignment record](../changes/2026-12-05-backend-docs-alignment.md#mismatches-for-a-future-versioned-artifact) |
+| [Maintainability, scaling and cost](../../backend/shahm/docs/04_ARCHITECTURE_RESEARCH_AND_OPERATIONS.md) and the [full scaling study](../../backend/shahm/docs/studies/SCALING_RESEARCH_FULL.md) | Research. The capacity figures (about 3.3 / 16.7 / 66.7 GPS requests per second for 100 / 500 / 2,000 senders at 30 s) are **scenario inputs, not measurements**. The cost examples ($48/month for one VM plus basic managed PostgreSQL; $78/month plus realtime scale-out for two VMs) are **historical 2–3 December 2026 vendor examples**, partial and before tax and extras. A $308/month HA example was withdrawn. No vendor, region, budget or SLA has been selected |
+| [Study index and reviews](../../backend/shahm/docs/07_STUDIES_AND_SOURCES.md) | Dated review history. Recommendations are superseded where the [R4.1 decision register](../../backend/shahm/docs/05_DECISIONS_AND_REVIEWS.md) says so |
+
+## Pending decisions that this architecture does not settle
+
+D-P38, D-P39, D-P41, D-P44–D-P54 and the R4.1 items C4, C6, E2, E5 and E8 stay open. See [`../decisions/OPEN_QUESTIONS.md`](../decisions/OPEN_QUESTIONS.md) and the [R4.1 queue](../../backend/shahm/docs/05_DECISIONS_AND_REVIEWS.md#other-open-decisions-and-when-they-matter). The folder layout and R1 configuration settle none of them.

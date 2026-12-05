@@ -39,6 +39,11 @@ public sealed class BootstrapTests : IAsyncLifetime
         Assert.Equal(BootstrapStatus.AlreadyBootstrapped, repeat.Status);
         Assert.Equal(hashBefore, await _factory.PasswordHashAsync(id));
 
+        // Finding (a): the offline bootstrap goes through IAccountProvisioning and so reserves the
+        // username in every profile; a repeat never adds a second reservation.
+        var reservations = await _factory.WithDbAsync(db => db.Set<UsernameReservation>().Where(r => r.UserId == id).Select(r => r.NormalizedUsername).ToListAsync());
+        Assert.Equal(["shahm_admin"], reservations);
+
         var different = await BootstrapAsync("another_admin", ApiClient.StrongPassword);
         Assert.Equal(BootstrapStatus.ConflictDifferentAdmin, different.Status);
         Assert.Equal(1, await _factory.WithDbAsync(db => db.UserRoles.CountAsync(r => r.RoleId == adminRole)));
@@ -98,8 +103,9 @@ public sealed class ContractTests(ShahmApiFactory factory) : IClassFixture<Shahm
             using var response = await client.PostAsync(path, new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
+        // Merchant creation exists (R2) but is an Admin command, never a public registration route.
         using var merchants = await client.PostAsync("/api/v1/admin/merchants", new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
-        Assert.Equal(HttpStatusCode.NotFound, merchants.StatusCode); // Unavailable until the Catalogue slice exists.
+        await merchants.AssertProblemAsync(HttpStatusCode.Unauthorized, "authentication_required");
     }
 
     [Fact]
@@ -112,8 +118,16 @@ public sealed class ContractTests(ShahmApiFactory factory) : IClassFixture<Shahm
             Assert.Contains(code, codes);
         var paths = doc.GetProperty("paths").EnumerateObject().Select(p => p.Name).OrderBy(p => p).ToList();
         Assert.Equal(
-            ["/api/v1/admin/accounts/{userId}/password-reset", "/api/v1/admin/accounts/{userId}/status", "/api/v1/admin/captains",
-             "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me", "/api/v1/auth/refresh"],
+            ["/api/v1/admin/accounts/{userId}/password-reset", "/api/v1/admin/accounts/{userId}/status",
+             "/api/v1/admin/areas", "/api/v1/admin/areas/{areaId}", "/api/v1/admin/areas/bundles", "/api/v1/admin/areas/bundles/preview",
+             "/api/v1/admin/captains", "/api/v1/admin/captains/{captainId}", "/api/v1/admin/captains/{captainId}/rating",
+             "/api/v1/admin/governorates", "/api/v1/admin/governorates/{governorateId}", "/api/v1/admin/merchant-categories",
+             "/api/v1/admin/merchants", "/api/v1/admin/merchants/{merchantId}", "/api/v1/admin/merchants/{merchantId}/coverage",
+             "/api/v1/admin/merchants/{merchantId}/pickup", "/api/v1/admin/merchants/{merchantId}/pricing",
+             "/api/v1/admin/merchants/{merchantId}/pricing/{areaId}", "/api/v1/admin/merchants/{merchantId}/pricing/copy",
+             "/api/v1/admin/merchants/{merchantId}/pricing/copy/preview",
+             "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me", "/api/v1/auth/refresh",
+             "/api/v1/captain/profile", "/api/v1/merchant/account", "/api/v1/merchant/destinations"],
             paths.Where(p => p.StartsWith("/api/", StringComparison.Ordinal)).ToList());
 
         // Every API operation publishes its own error mapping; logout includes the browser CSRF rejection.

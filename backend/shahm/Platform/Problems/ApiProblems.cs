@@ -25,12 +25,17 @@ public static class ApiProblems
     public static readonly ProblemKind InvalidRefreshToken = new("invalid_refresh_token", 401, "The refresh credential is not valid.");
     public static readonly ProblemKind Forbidden = new("forbidden", 403, "You do not have permission for this action.");
     public static readonly ProblemKind CsrfFailed = new("csrf_failed", 403, "The request origin could not be verified.");
+    public static readonly ProblemKind TeamAccessDenied = new("team_access_denied", 403, "Team access is required for this environment.");
     public static readonly ProblemKind AccountNotFound = new("account_not_found", 404, "The account was not found.");
     public static readonly ProblemKind NotFound = new("not_found", 404, "The resource was not found.");
     public static readonly ProblemKind MethodNotAllowed = new("method_not_allowed", 405, "The HTTP method is not allowed for this resource.");
     public static readonly ProblemKind UsernameUnavailable = new("username_unavailable", 409, "The username is not available.");
     public static readonly ProblemKind IdempotencyConflict = new("idempotency_conflict", 409, "The Idempotency-Key was already used with a different request.");
     public static readonly ProblemKind AccountHasActiveDelivery = new("account_has_active_delivery", 409, "The Captain has an active delivery.");
+    /// <summary>An area name or alias collides with a sibling in the same governorate and parent (D-A94/D-A100).</summary>
+    public static readonly ProblemKind AreaNameConflict = new("area_name_conflict", 409, "The area name or alias is already used by a sibling area.");
+    /// <summary>A confirmed preview (area bundle, price copy) no longer matches the current data; preview again.</summary>
+    public static readonly ProblemKind PreviewOutdated = new("preview_outdated", 409, "The data changed since the preview. Preview again before confirming.");
     public static readonly ProblemKind ConcurrentUpdate = new("concurrent_update", 409, "The resource was changed concurrently. Retry the request.");
     public static readonly ProblemKind PayloadTooLarge = new("payload_too_large", 413, "The request body is too large.");
     public static readonly ProblemKind UnsupportedMediaType = new("unsupported_media_type", 415, "The request media type is not supported.");
@@ -43,8 +48,8 @@ public static class ApiProblems
     public static readonly IReadOnlyList<ProblemKind> All =
     [
         InvalidRequest, ValidationFailed, InvalidIdempotencyKey, InvalidCredentials, AuthenticationRequired,
-        InvalidSession, InvalidRefreshToken, Forbidden, CsrfFailed, AccountNotFound, NotFound, MethodNotAllowed,
-        UsernameUnavailable, IdempotencyConflict, AccountHasActiveDelivery, ConcurrentUpdate, PayloadTooLarge,
+        InvalidSession, InvalidRefreshToken, Forbidden, CsrfFailed, TeamAccessDenied, AccountNotFound, NotFound, MethodNotAllowed,
+        UsernameUnavailable, IdempotencyConflict, AccountHasActiveDelivery, AreaNameConflict, PreviewOutdated, ConcurrentUpdate, PayloadTooLarge,
         UnsupportedMediaType, PasswordPolicyViolation, RateLimited, InternalError,
         ServiceUnavailable,
     ];

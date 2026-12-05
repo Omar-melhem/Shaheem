@@ -1047,3 +1047,51 @@ Written in the same transaction as the account. No API deletes or updates it. Pr
 | `system.idempotency_records.response_payload`, `system.audit_events.changes` | `jsonb`. Audit `changes` never contains passwords, hashes, tokens or notes text |
 | `accounts.user_profiles.full_name` | `varchar(100)` |
 
+
+## Implemented R2 (`CatalogueMerchantsPricingR2`) — differences from the design
+
+Generated from the migrated database's catalog on 2026-12-05 (migration `20261205130632_CatalogueMerchantsPricingR2`). Columns not listed here are implemented as designed above. Every table in this migration has explicit constraint names; see [`RELATIONSHIPS_AND_CONSTRAINTS.md` → Implemented R2](RELATIONSHIPS_AND_CONSTRAINTS.md#implemented-r2-cataloguemerchantspricingr2).
+
+### Deferred columns (still)
+
+| Table.column | Status after R2 |
+|---|---|
+| `accounts.captains.work_governorate_id` | **Still deferred, guarded.** `reference.governorates` now exists, but no approved rule says who sets the value, whether it is required, or what it restricts (dispatch, eligibility). Adding the column needs that decision; see the task record [`../changes/2026-12-05-backend-implementation-r2.md`](../changes/2026-12-05-backend-implementation-r2.md) |
+| `system.idempotency_records.target_order_id` | Still deferred until `orders.orders` exists |
+
+### `reference.merchant_categories` — changed shape
+
+| Column | Type | Null | Keys / constraints | Meaning |
+|---|---|---|---|---|
+| `code` | `varchar(40)` | NO | PK `pk_merchant_categories`; CHECK `ck_merchant_categories_code` (`^[a-z][a-z0-9_]*$`) | Stable code, replaces the designed `id uuid` |
+| `name_ar` | `varchar(100)` | NO | — | Arabic label shown in the Admin form |
+| `sort_order` | `integer` | NO | UNIQUE `uq_merchant_categories_sort_order` | Display order |
+| `is_selectable` | `boolean` | NO | — | Replaces the designed `is_active`. Only selectable codes may be chosen for a new value |
+
+No `name_en` (no approved translation). Seeded idempotently by the migration (`INSERT … ON CONFLICT DO NOTHING`, so re-running neither duplicates nor overwrites):
+
+| sort_order | code | name_ar | Selectable |
+|---|---|---|---|
+| 1 | `restaurant` | مطاعم | yes |
+| 2 | `sweets_shop` | محل حلويات | yes |
+| 3 | `online_company` | شركات أون لاين | yes |
+| 4 | `online_page` | صفحات أون لاين | yes |
+| 101–106 | `cafe`, `retail`, `grocery`, `pharmacy`, `bakery`, `other` | مقهى، متجر / محل تجاري، بقالة / سوبر ماركت، صيدلية، مخبز، أخرى | no (legacy) |
+
+Source of the four selectable codes: owner, 2026-11-27, as recorded in `web_frontend/src/domain/types.ts`. The approvals register has no entry for this list; the discrepancy is recorded in [`../decisions/OPEN_QUESTIONS.md`](../decisions/OPEN_QUESTIONS.md) without a decision ID. Categories have no effect on pricing, dispatch or eligibility. Category create/edit is design-only (no endpoint).
+
+### Implementation notes on designed columns
+
+| Column | Implemented as |
+|---|---|
+| `reference.governorates.name_ar`, `name_en`; `reference.areas.name_ar`, `name_en` | `varchar(100)`; `name_ar` CHECK not blank (`ck_governorates_name_not_blank`, `ck_areas_name_not_blank`) |
+| `reference.areas.normalized_name` (**new**) | `text`, stored generated: `reference.normalize_area_name(name_ar)` (R4.1 normalization: trim, ICU lowercase, أ/إ/آ→ا, ة→ه, ى→ي, collapse spaces; diacritics kept, E2 open). Backs the sibling-scoped unique index. Not writable by the API |
+| `reference.areas.aliases` | `text[] NOT NULL DEFAULT '{}'`, at most 20 entries, each ≤ 100 characters; normalized and checked against sibling names and aliases by the application under the governorate lock (not a DB constraint) |
+| `reference.areas.admin_notes` | `varchar(1000)`. Admin-only; audit records "notes changed" without the text |
+| `reference.areas.parent_area_id` | One child level only: trigger `trg_areas_single_level` (named check `ck_areas_single_level`); governorate and parent are immutable after creation |
+| `reference.*.created_at`, `updated_at` (**new**) | `timestamptz NOT NULL`, server time |
+| `accounts.merchants.category_id` → `category_code` | `varchar(40)` **NULL**able FK to `merchant_categories.code`. NULL and legacy codes from existing data are preserved when an edit leaves the field unchanged; any new value must be selectable; clearing it is refused (`category_required`) |
+| `accounts.merchants.store_name` | `varchar(100)`, CHECK not blank |
+| `accounts.merchants.store_phone_number` | `varchar(10)`, CHECK `^[0-9]{10}$` |
+| `accounts.merchant_pickup_locations.pickup_point` | `geography(Point,4326)` (PostGIS 3.6). X = longitude, Y = latitude. CHECK range and not (0,0). Read back by projecting the point (PostGIS has no `ST_X` for geography) |
+| `pricing.merchant_area_prices.delivery_fee_fils` | `bigint`, CHECK `> 0` and multiple of 500; no upper cap |

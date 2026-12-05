@@ -122,3 +122,26 @@ Read from the migrated database's catalog on 2026-12-04. **All 21 FKs are `ON DE
 | Audit lookups | `ix_audit_events_subject`, `ix_audit_events_occurred_at`, plus FK indexes |
 
 Concurrency guards that are application rules (under row locks, not constraints): sign-in, refresh, reset and suspension lock `auth.users` → `auth.user_sessions` → `auth.refresh_tokens` with `SELECT … FOR UPDATE`, always in that order. The first Admin bootstrap is serialized with `pg_advisory_xact_lock`. Constraint violations that can still happen in a race map to stable codes (`username_unavailable`, `concurrent_update`).
+
+## Implemented R2 (`CatalogueMerchantsPricingR2`)
+
+Read from the migrated database's catalog on 2026-12-05. The migration adds **14 FKs** (35 in total), all `ON DELETE RESTRICT` with explicit names; none cascades. No API deletes a governorate, area, category, merchant, pickup point or price. The only hard delete is a coverage row removed by an Admin coverage command (audited); the Staging runtime grant allows `DELETE` on `pricing.merchant_area_coverage` and nowhere else in R2.
+
+| Rule | Implemented constraint |
+|---|---|
+| Area belongs to one governorate | `fk_areas_governorate` |
+| Subdivision's parent is in the same governorate (D-A94) | `uq_areas_id_governorate` (`UNIQUE (id, governorate_id)`) + composite `fk_areas_parent_within_governorate` (`(parent_area_id, governorate_id)` → `areas(id, governorate_id)`) |
+| No self-parent; one child level only | `ck_areas_not_own_parent`; trigger `trg_areas_single_level` (`BEFORE INSERT OR UPDATE OF parent_area_id`) raising `check_violation` with constraint name `ck_areas_single_level` |
+| Name unique among siblings, after normalization (D-A100) | `uq_areas_scoped_normalized_name`: `UNIQUE (governorate_id, parent_area_id, normalized_name) NULLS NOT DISTINCT` (top-level areas compare with each other). Alias collisions are checked by the application under the governorate advisory lock |
+| Names not blank | `ck_governorates_name_not_blank`, `ck_areas_name_not_blank`, `ck_merchants_store_name_not_blank` |
+| Category codes | `pk_merchant_categories` (code), `ck_merchant_categories_code`, `uq_merchant_categories_sort_order`; `fk_merchants_category` (nullable) |
+| One merchant per Merchant user | `uq_merchants_user`; `fk_merchants_user`, `fk_merchants_created_by` |
+| Store phone | `ck_merchants_store_phone` (`^[0-9]{10}$`) |
+| One pickup point per merchant (D-A95) | `uq_merchant_pickups_merchant`; `fk_merchant_pickups_merchant`, `fk_merchant_pickups_area`, `fk_merchant_pickups_updated_by` |
+| Pickup point usable by an order of the same merchant only (E4, for the Orders migration) | Alternate key `uq_merchant_pickups_id_merchant` (`UNIQUE (id, merchant_id)`), ready for a composite FK from `orders.orders` |
+| Valid coordinates | `ck_merchant_pickups_coordinates` (longitude −180…180, latitude −90…90), `ck_merchant_pickups_not_null_island` (not (0,0)) |
+| Price per merchant × area | `pk_merchant_area_prices` (`merchant_id, area_id`); `ck_merchant_area_prices_fee_positive` (> 0), `ck_merchant_area_prices_fee_step` (multiple of 500); `fk_merchant_area_prices_merchant/area/updated_by` |
+| Coverage per merchant × area, independent of price | `pk_merchant_area_coverage`; `fk_merchant_area_coverage_merchant/area/enabled_by`. No FK between price and coverage (by design) |
+| Lookups | `ix_areas_parent_area_id`, `ix_merchant_pickups_area_id`, `ix_merchant_area_prices_area_id`, `ix_merchant_area_coverage_area_id`, plus FK indexes |
+
+Concurrency guards that are application rules: every area write (single area or bundle) takes `pg_advisory_xact_lock` keyed on the governorate, then re-plans under the lock; merchant, pickup, price, coverage and copy commands lock the merchant row with `SELECT … FOR UPDATE` (copy locks source and target in id order). Races that still reach a constraint map to stable codes: `uq_areas_scoped_normalized_name` → `409 area_name_conflict`; `uq_merchants_user`, `uq_merchant_pickups_merchant`, `pk_merchant_area_prices`, `pk_merchant_area_coverage` and `ck_areas_single_level` → `409 concurrent_update`.

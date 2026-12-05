@@ -1,0 +1,19 @@
+# Keep the build context to the Web project's sources. Never send local secrets, databases or outputs.
+**/bin/
+**/obj/
+**/.env
+**/.env.*
+**/*.user
+**/secrets.json
+**/*.pfx
+**/*.key
+**/*.pem
+**/.DS_Store
+.git
+.local/
+TestResults/
+tests/
+scripts/
+shahm/docs/
+Dockerfile
+.dockerignore

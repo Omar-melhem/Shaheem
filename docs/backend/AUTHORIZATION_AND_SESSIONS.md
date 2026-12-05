@@ -1,80 +1,161 @@
-# Authorization and sessions (proposed; approved direction D-A53, D-A97)
+# Authorization and sessions
 
-## Permission matrix
+- **Approved rules:** D-A53, D-A65 and its supplement, D-A86, D-A87, D-A91, D-A96, D-A97, D-A101 (register §1.1, §1.6, §1.7).
+- **Implemented:** authentication R1 (`backend/shahm/Modules/Identity/`, `Platform/`) and, since R2 (2026-12-05), the Merchant and Captain role policies with own-resource reads. Each section says which applies.
 
-| Action | Admin | Merchant (branch owner) | Captain (assignment/record owner) |
-|---|---|---|---|
-| Create/suspend/reset Merchant and Captain accounts | ✔ | — | — |
-| Manage governorates, areas, coverage, prices, copy pricing, import | ✔ | read own coverage/prices | — |
-| Create order | — | ✔ own branch | — |
-| Cancel order | ✔ any stage except delivered (D-P48) | ✔ own order, before first arrival | ✘ never |
-| Confirm scheduled commitment | ✔ | — | — |
-| Accept offer / start commitment / arrive / pick up / start / complete | — | — | ✔ own offer / own commitment / live assignment |
-| Reject/decline an offer | — | — | ✘ (no such command) |
-| Recharge wallet, view recharge history | ✔ | — | — |
-| View own wallet, debits, lifetime statistics, rating | — | — | ✔ |
-| Set Captain rating, write internal notes | ✔ | — | — |
-| See Captain location | ✔ operational | own order, pickup leg only | own |
-| Change commission %, broadcast switch | ✔ | — | — |
+## 1. Approved role and ownership matrix (product rule)
 
-Ownership is resolved on the server from the session (`merchants.user_id`, live assignment, record owner) — never from an id sent by the browser alone.
+| Action | Admin | Merchant (branch owner) | Captain (assignment/record owner) | Enforced today (R1 + R2) |
+|---|---|---|---|---|
+| Create/suspend/reset Merchant and Captain accounts | ✔ | — | — | **Yes:** create Captain and Merchant (each behind its provisioning gate), reset and suspend/reactivate (Merchant/Captain targets) |
+| Edit Captain profile: name, phone, username, never password (D-A101) | ✔ | — | — | **Yes (R2):** `PATCH /admin/captains/{captainId}` |
+| Manage governorates, areas, coverage, prices, copy pricing, area bundles | ✔ | read own coverage/prices | — | **Yes (R2):** Admin routes; Merchant reads its own orderable destinations (`GET /merchant/destinations`) |
+| Create order | — | ✔ own branch | — | No |
+| Cancel order | ✔ across stages; delivered + debited unresolved (D-P48) | ✔ own branch, before first arrival | ✘ never | No |
+| Confirm scheduled commitment | ✔ | — | — | No |
+| Accept offer / start commitment / arrive / pick up / start / complete | — | — | ✔ own offer / own commitment / live assignment | No |
+| Reject/decline an offer | — | — | ✘ (no such command, D-A91) | — (absent by design) |
+| Recharge wallet, view recharge history | ✔ | — | — | No |
+| View own wallet, debits, lifetime statistics, rating | — | — | ✔ | **Partly (R2):** `GET /captain/profile` shows the own balance and rating; debits and statistics need orders |
+| Set Captain rating, write internal notes (D-A86, D-A101) | ✔ | — | — | **Yes (R2):** `PUT /admin/captains/{captainId}/rating` |
+| See Captain location | ✔ operational (separate permission) | own order, pickup leg only (D-A96) | own | No |
+| Change commission %, broadcast switch | ✔ | — | — | No |
 
-## Identity
+**What the code enforces (R1 + R2):**
+- An authenticated session on every `/api/v1` route except login and refresh.
+- The Admin role on `/api/v1/admin/*`.
+- At login, `clientType` must match the account's single role: Admin → `admin_web`, Merchant → `merchant_web`, Captain → `captain_mobile`.
+- Account commands accept only Merchant or Captain targets.
+- The Merchant role on `/api/v1/merchant/*` and the Captain role on `/api/v1/captain/*` (R2). Another role gets `403 forbidden`.
+- Own-resource reads (R2): `GET /merchant/account` and `GET /merchant/destinations` find the merchant by `merchants.user_id = session user`; `GET /captain/profile` reads the session user's Captain row. These routes take no id from the client, so a Merchant or Captain cannot name another branch's or Captain's record. The Captain profile never includes notes or the rating Admin's identity.
 
-- One ASP.NET Identity user store for all roles (`auth.users` + `auth.user_roles`); no Admin table, no per-role user database; no public registration.
-- Username unique across roles, case-insensitive (`normalized_username`); never reused, mechanism open (D-P45).
-- Passwords hashed by Identity; never returned to any UI, audit or log. "Login data" in Admin details means the username only; a reset issues a new password and never reveals the previous one.
-- Password policy: Flutter enforces 8–128 characters; the web prototype accepts any non-empty value (prototype only) — unification open (D-P53).
+Order ownership (live assignment, record owner) will be resolved the same way when orders exist, never from an ID sent by a client alone.
 
-## Sessions
+## 2. Identity (approved; R1 status per line)
 
-- Access token 15 minutes; rotated, hashed refresh tokens.
-- Session lifetime "one month": fixed vs sliding is **open (D-P44)**; the older "90-day inactivity" wording is superseded, not replaced.
-- One device session per Captain: a new sign-in revokes the previous session but never cancels an active order. Suspension or credential reset revokes sessions immediately (server-side check of user + session state, not only the JWT signature).
-- Account deletion request (Flutter) reports honest Pending/Completed only from the server; retention/anonymisation open (D-P39, D-P50).
+- **One shared identity store** for all roles (`auth.users` + `auth.user_roles`). No Admin table, no per-role user database, no public registration (D-A97). **R1:** implemented. Exactly one role per user (`uq_user_roles_single_role`). Public Identity routes (`MapIdentityApi`, registration, confirmation, external logins) are not mapped; `POST /api/v1/auth/register` returns 404.
+- **Account creation:**
+  - Admin provisions Merchant and Captain accounts and resets their credentials.
+  - The first Admin is created only by the offline operator command `bootstrap-admin`. It is never an HTTP route and never runs at startup. It creates only the first Admin, and repeating it changes nothing.
+  - No endpoint creates an Admin. Admin-to-Admin management stays open (D-P51).
+  - **R1:** Captain creation, reset and bootstrap are implemented. **R2:** Merchant creation is implemented (login + merchant + pickup point in one transaction). It is registered in `local-test` and under the D-P45 decision reference, never under the `staging` profile.
+- **Usernames:**
+  - Format `^[A-Za-z0-9_.]{4,30}$` (D-A65). Only the edges are trimmed.
+  - A 10-character all-digit value is normalized from Arabic-Indic (٠–٩) and Extended Arabic-Indic (۰–۹) to Latin digits, keeping the leading zero (D-A65 supplement).
+  - Unique across roles, case-insensitive, and **never reused, even after suspension, rename or deletion** (approved rule, D-A97). The permanent-reservation mechanism is open (**D-P45**).
+  - **R1:** implemented through `normalized_username = lower(username)` (CHECK-enforced). The proposed mechanism `auth.username_reservations` is written in the same transaction as every provisioned name. No API deletes a reservation, and no user hard-delete exists.
+- **Passwords** are hashed by Identity and never returned to any UI, DTO, audit record or log. In Admin details, "login data" means the username only; a reset sets a new password and never reveals the old one (D-A97, D-A101). **R1:** implemented.
 
-## Implemented in R1 (2026-12-04, local/test only)
+## 3. Credential rules by layer
 
-Code: `backend/shahm/Modules/Identity/` and `Platform/`. Migration `AuthIdentityR1`. Task record: [`../changes/2026-12-04-auth-identity.md`](../changes/2026-12-04-auth-identity.md). Values marked **proposal** run only under the `local-test` policy profile (Development/Testing). Any other profile refuses to start until the owner records the decision in configuration (`Auth:Approvals:*`).
+These are three different things; do not merge them.
 
-### Identity store
-
-- ASP.NET Core Identity (`IdentityDbContext`, schema version 1) in schema `auth`. Email, phone and two-factor columns are not mapped. Exactly one role per user (`uq_user_roles_single_role`). Roles are `Admin`, `Merchant`, `Captain`, seeded with fixed IDs.
-- Public Identity endpoints (`MapIdentityApi`, registration, confirmation, external logins) are **not mapped**. `POST /api/v1/auth/register` returns 404.
-- Accounts are created only by an Admin (`POST /api/v1/admin/captains`) or by the offline `bootstrap-admin` command, which creates only the first Admin. No endpoint creates an Admin.
-- Usernames are trimmed. A 10-character all-digit value is normalized to Latin digits, accepting Arabic-Indic and Extended Arabic-Indic. The format is `^[A-Za-z0-9_.]{4,30}$` (D-A65), compared case-insensitively through `normalized_username = lower(username)`, which a CHECK enforces.
-- Never reusing a name (**proposal D-P45**): every provisioned name is written to `auth.username_reservations` in the same transaction. A reservation cannot be deleted through any API, and hard deletion of users is not implemented. Outside `local-test`, account provisioning stays unmapped until the decision is configured.
-- Passwords (**proposal D-P53**) must be 15–128 Unicode code points, compared exactly with no trimming or normalization. They are checked against an embedded local blocklist, which also rejects a single repeated character, a repeated blocked word, and passwords that contain the username. There are no composition rules, and passwords are never sent to an external service. The minimum of 15 conflicts with D-A65's Flutter rule of 8–128; the owner decides.
-- Lockout: 10 failures lock the account for 15 minutes in Development (the tests use 5). Unknown, inactive, locked, wrong-password and wrong-portal attempts all return the same `401 invalid_credentials`, and each runs a dummy hash so the timing is comparable. The audit records the real reason without any secret.
-
-### Sessions and tokens
-
-- **Access token**: JWT HS256, 15 minutes, claims `sub`, `sid`, `role`, `jti`. Every authenticated request re-checks in PostgreSQL that the user is active and the session is unrevoked and unexpired. If that check cannot run, the request fails closed with 503.
-- **Session** (**proposal D-P44**): a fixed 30 days from sign-in (`auth.user_sessions.expires_at`). Refreshing never extends it.
-- **Refresh token**: 32 random bytes in base64url, stored only as a SHA-256 hash, valid for one use only. Rotation runs in one transaction with locks taken in a fixed order (user → session → token). Reusing a used token revokes the whole session (`refresh_reuse`).
-- **Captain**: one live `captain_mobile` session at a time, enforced by the partial unique index `uq_captain_unrevoked_mobile_session`. A new sign-in revokes the previous session (`replaced_by_new_device`) and does not touch orders.
-- **Password reset or suspension** revokes all of the user's sessions and refresh tokens, and rotates the security stamp, in the same transaction. Suspension is refused with `409 account_has_active_delivery` when the Orders port reports an active delivery. Until the orders tables exist, the port reports "none", and it fails closed if the table appears without an implementation.
-
-### Transport per client
-
-| Client (`clientType`) | Refresh credential | Required on login / refresh / logout |
+| Layer | Rule | Source / status |
 |---|---|---|
-| `admin_web`, `merchant_web` | Cookie `__Host-shahm_refresh` with `HttpOnly; Secure; SameSite=Strict; Path=/` and no `Domain`. Its value never appears in a body | `Origin` exactly in `Auth:Browser:AllowedOrigins`. Refresh and logout also need the header `X-Shahm-Csrf: 1`. Otherwise `403 csrf_failed`, and nothing is revoked or rotated. Logout is checked against the session's stored client type, not a value the request sends |
-| `captain_mobile` | `refreshToken` in the login/refresh body, kept in platform secure storage | No `Origin` header on login, refresh or logout (one that is sent is rejected with `400 invalid_request`). Logout uses the Bearer token only |
+| **Client sign-in validation (Flutter)** | Username rules above; password 8–128 characters, kept exactly as typed (no trim); Arabic messages per the D-A65 supplement | Approved D-A65; implemented in Flutter (Task 03). The web prototype accepts any non-empty password (prototype only) |
+| **API credential verification (R1 login)** | Username shape checks (`username_required`, `username_length`, `username_characters`); password **non-empty** and **at most `Auth:Password:MaxCodePoints`** (128) Unicode code points; then Identity hash verification. **No minimum length and no blocklist at sign-in.** Every failed credential returns `401 invalid_credentials` | Implemented (`LoginHandler.cs`). Matches the D-A65 supplement: weak-password rejection happens at create/reset, never at sign-in |
+| **Admin credential policy (create/reset, and bootstrap)** | `Auth:Password:MinCodePoints`–`MaxCodePoints` Unicode code points, compared exactly; embedded local blocklist (also rejects one repeated character, a repeated blocked word, and passwords containing the username); no composition rules; never sent to an external service | Implemented mechanism. The **values are configuration**: 15–128 in Development and in prepared Staging. The validator refuses a minimum below 8 (the D-A65 floor) and a maximum outside 64–128. The unified policy is open (**D-P53**); 15 conflicts with the Flutter 8–128 rule |
 
-Browser clients keep the access token in memory only. Neither client may put tokens in `localStorage`, URLs or logs. Locally, the page and the API must share the hostname `localhost` (a `SameSite=Strict` cookie is not sent from `localhost` to `127.0.0.1`); see [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md#browser-portals-use-the-hostname-localhost-for-both-the-page-and-the-api).
+Length unit: R1 counts Unicode code points, as Flutter does. The open "password length unit" item in [Flutter `PROJECT_STATUS.md` §4](../../mobile_frontend/docs/project/PROJECT_STATUS.md#4-known-issues-and-housekeeping) therefore has a backend answer for R1.
 
-### Client address for rate limits
+## 4. Policy profiles (verified in source)
 
-The per-IP login and refresh limits use the TCP peer address. `X-Forwarded-For` and `X-Forwarded-Proto` are honoured only when the peer is listed in `Network:TrustedProxies` (exact IPs; empty by default, so they are ignored). Details: [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md#reverse-proxies-networktrustedproxies).
+`Auth:PolicyProfile` selects which configured values may run (`AuthOptions.cs`, `AuthOptionsValidator.PolicyErrors`). The API and `bootstrap-admin` use the same check. The session and password values never have code defaults: every profile must set them explicitly.
 
-### Recovery rules for clients
+| Profile | Allowed environment | Needs | Captain creation | Status |
+|---|---|---|---|---|
+| *(empty)* | — | — | — | `appsettings.json` default: startup refused |
+| `local-test` | Development or Testing only | Nothing more. Values are technical proposals for D-P44/D-P45/D-P53 | Always enabled | Implemented; `appsettings.Development.json` |
+| `staging` | `Staging` only | `Auth:Approvals:StagingScopeAuthorization`: a reference to the owner's authorization of the Staging values, **for Staging only** | Only with a separate `Auth:Approvals:StagingProvisioningAuthorization` | Implemented, uncommitted, not deployed ([`STAGING_RENDER.md`](STAGING_RENDER.md)). Neither reference counts as D-P44, D-P45 or D-P53 |
+| any other name | any environment (including Production) | `Auth:Approvals:SessionPolicyDecision` **and** `PasswordPolicyDecision`, which are owner decisions for D-P44/D-P53 | Only with `UsernameReservationDecision` (D-P45) | Code path exists. **No such configuration exists**, because those decisions are open. Production is a pending choice |
+
+In every profile:
+- Session mode must be `fixed` (sliding is not implemented).
+- Lifetime must be 1–90 days.
+- The password minimum must be at least 8 and the maximum 64–128.
+
+### Configured values per environment
+
+| Value | Approved? | Development (`local-test`) | Staging (prepared) |
+|---|---|---|---|
+| Access token | **Approved: 15 min** (D-A53/D-A97) | 15 | 15 |
+| Session | "One month" approved; fixed vs sliding **open (D-P44)** | fixed 30 days | fixed 30 days |
+| Password create/reset | Open (D-P53) | 15–128 + blocklist | 15–128 + blocklist |
+| Lockout | Implementation choice | 10 failures / 15 min (tests use 5) | 10 / 15 min |
+| Rate limits (per 60 s) | Implementation choice | login 30/IP, 10/username; refresh 60/IP | same |
+| Username reservations | Rule approved; mechanism open (D-P45) | on | written by the offline Admin bootstrap and by every Captain rename (always on, as everywhere); HTTP Captain creation only with the provisioning authorization; Merchant creation never mapped in Staging |
+
+The Staging values are proposals that await the owner's Staging-scoped authorization. Rehearsal references used locally were test placeholders, not authorizations ([evidence](../quality/VERIFICATION.md)).
+
+## 5. Sessions and tokens
+
+### Approved
+
+- Access token 15 minutes.
+- Rotated, hashed refresh tokens.
+- Session "one month", with fixed vs sliding open (**D-P44**). The older "90-day inactivity" wording is superseded, not replaced.
+- One device session per Captain. Logout or a device switch **never cancels an active order** (D-A97).
+- Suspension or a credential reset revokes sessions immediately, checked on the server (D-A53, D-P16).
+
+### Implemented in R1
+
+- **Access token:** JWT HS256, 15 minutes, claims `sub`, `sid`, `role`, `jti`.
+  - Every authenticated request re-checks in PostgreSQL that the user is active and the session is unrevoked and unexpired.
+  - If that check cannot run, the request fails closed with `503`.
+- **Session:** `auth.user_sessions.expires_at` = sign-in + `Auth:Session:LifetimeDays` (fixed). Refresh never extends it.
+- **Refresh rotation and reuse:**
+  - The token is 32 random bytes (base64url), stored only as a SHA-256 hash, and single-use.
+  - Rotation runs in one transaction with locks in a fixed order: user → session → token.
+  - Presenting an already-used token revokes the whole session (`refresh_reuse`).
+- **Captain:** one live `captain_mobile` session (partial unique index `uq_captain_unrevoked_mobile_session`). A new sign-in revokes the previous one (`replaced_by_new_device`) and touches no order data.
+- **Reset or suspension:**
+  - Revokes all of the user's sessions and refresh tokens and rotates the security stamp, in the same transaction.
+  - A sign-in racing a reset or suspension loses (it re-checks under the user lock).
+  - Suspension is refused with `409 account_has_active_delivery` when the Orders port reports an active delivery (D-P54 keeps this refusal; no automatic cancel or reassign). Until orders exist the port reports "none", and it fails closed if an orders table appears without an implementation.
+  - Reactivation never makes a Captain Available (D-A87).
+
+### Immediate revocation vs product deletion
+
+- **Revocation (implemented):** suspension and reset end access at once. The account, history and username reservation remain.
+- **Account deletion:** retention, anonymization and hard deletion are a different product question (**D-P39, D-P50**).
+  - R1 has no deletion route and no hard delete.
+  - The Flutter deletion request (D-A78) reports honest Pending/Completed outcomes only from a future server contract.
+
+## 6. Transport per client (implemented)
+
+| Client (`clientType`) | Refresh credential | Required headers |
+|---|---|---|
+| `admin_web`, `merchant_web` | Cookie `__Host-shahm_refresh`: `HttpOnly; Secure; SameSite=Strict; Path=/`, no `Domain`, expires with the session. Its value never appears in a body | Login: `Origin` exactly in `Auth:Browser:AllowedOrigins`. Refresh and logout: that `Origin` **and** `X-Shahm-Csrf: 1`. Otherwise `403 csrf_failed`, and nothing rotates or is revoked. Logout is checked against the session's stored client type |
+| `captain_mobile` | `refreshToken` in the login/refresh body; kept in platform secure storage (D-P03) | No `Origin` on login, refresh or logout (`400 invalid_request`). Logout uses the Bearer token only |
+
+- Browser clients keep the access token in memory only.
+- No client may put tokens in `localStorage`, URLs or logs.
+- Locally, the page and the API must share the hostname `localhost` ([`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md#browser-portals-use-the-hostname-localhost-for-both-the-page-and-the-api)).
+
+**Client address for rate limits:** the TCP peer address. `X-Forwarded-For` / `-Proto` are honoured only from peers listed in `Network:TrustedProxies` (exact IPs, `ForwardLimit = 1`). The list is empty by default ([details](LOCAL_DEVELOPMENT.md#reverse-proxies-networktrustedproxies)).
+
+**Team access gate (Staging):** a developer-environment gate in front of everything above. It is not an identity or role check ([`API_CONTRACTS.md`](API_CONTRACTS.md#403-team_access_denied)).
+
+## 7. Recovery rules for clients
 
 | Situation | Client action |
 |---|---|
-| `401 invalid_session` / `authentication_required` on an API call | Call refresh once. If refresh succeeds, retry the call once |
+| `401 invalid_session` / `authentication_required` on an API call | Call refresh once. If it succeeds, retry the call once |
 | `401 invalid_refresh_token` | Sign out locally and show the login screen. Do not retry |
-| Network failure or 5xx **during refresh** | Keep the refresh credential and retry later. The server may already have rotated it: if the next refresh returns `invalid_refresh_token`, sign out (this is a reuse revocation) |
+| Network failure or 5xx **during refresh** | Keep the refresh credential and retry later. If the server had already rotated it, the next refresh returns `invalid_refresh_token`; then sign out |
 | Network failure **during an Admin command** | Repeat it with the **same** `Idempotency-Key`. The server replays the original result (`Idempotent-Replayed: true`) |
 | `429 rate_limited` | Wait for `Retry-After` |
 | `503 service_unavailable` | Keep the session and retry later. Never treat 503 as a sign-out |
+| `403 team_access_denied` (Staging) | Not a session problem: fix the team token; do not refresh or sign out |
+| Active-order recovery after sign-in, resume or reconnect (planned) | Re-read the active order (D-A73). An unavailable/failed read is not "no active order" and not a logout. Signing out or switching devices never cancels the order (D-A97); access to it is re-authorized by live assignment. Own past orders are readable by ownership (D-A83) |
+
+The mobile mapping of sign-in failures (every failure is the generic `invalid_credentials`; a blocked account shows up later as `invalid_session` / `invalid_refresh_token`) is in the [R1 frontend-impact table](../changes/2026-12-04-auth-identity.md#frontend-impact-frontend-folders-were-not-changed).
+
+## 8. Admin account actions and their boundaries
+
+| Action | Rule | R1 |
+|---|---|---|
+| Profile edit | Name, phone and username only; never loads or sends a password (D-A101) | **Implemented (R2)**: `PATCH /admin/captains/{captainId}`. No password field; a rename keeps the old reservation and reserves the new name |
+| Password reset | Separate explicit action with an empty field, audited without the password (D-A101) | **Implemented**: `POST /admin/accounts/{userId}/password-reset`; revokes sessions |
+| Rating and notes | One current value 0–5 set by Admin, shown to the Captain; 0 ≠ unrated ≠ unavailable; value changes audited with before/after; notes internal and audited as "notes changed" without the text; `ratedAt`/`ratedBy` change only when the value changes (D-A86, D-A101) | **Implemented (R2)**: `PUT /admin/captains/{captainId}/rating`, 0–5 with 2 decimals, `null` clears; notes only in the Admin detail |
+| Suspension | Account activity, availability and eligibility are separate (D-A87). Refused while a delivery is active (D-P54 open) | **Implemented**: `POST /admin/accounts/{userId}/status` with the refusal guard |

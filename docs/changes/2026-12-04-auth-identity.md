@@ -88,6 +88,10 @@ The decision states are unchanged: D-P44, D-P45 and D-P53 remain local/test prop
 
 Full runbook: [`../backend/LOCAL_DEVELOPMENT.md`](../backend/LOCAL_DEVELOPMENT.md).
 
+## Follow-up
+
+Shared Staging preparation: [`2026-12-05-render-staging.md`](2026-12-05-render-staging.md).
+
 ## Not done (needs separate instructions)
 
 Production deployment, production migration and production secrets; Merchant creation; any business module; commit or push.

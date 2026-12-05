@@ -1,0 +1,130 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+using Shahm.IntegrationTests.Infrastructure;
+using Shahm.Platform.Persistence;
+
+namespace Shahm.IntegrationTests;
+
+/// <summary>
+/// Migration safety for R2: an upgrade from an R1 database with existing rows, the reviewed
+/// idempotent SQL files matching the migrations, and the R2 named constraints.
+/// </summary>
+public sealed class MigrationTests : IAsyncLifetime
+{
+    private const string R1 = "20261204204606_AuthIdentityR1";
+    private const string R2 = "20261205130632_CatalogueMerchantsPricingR2";
+
+    // The database is created but not migrated by the factory: each test drives the migrator itself.
+    private readonly ShahmApiFactory _factory = new();
+
+    public async ValueTask InitializeAsync()
+    {
+        await _factory.InitializeAsync();
+        // Start every test from an empty schema by rolling the factory's full migration back to nothing.
+        using var scope = _factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ShahmDbContext>().GetService<IMigrator>().MigrateAsync("0");
+    }
+
+    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+
+    [Fact]
+    public async Task Upgrade_from_R1_keeps_existing_rows_and_adds_the_R2_schema_and_seed()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ShahmDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(R1);
+        Assert.Equal([R1], await db.Database.GetAppliedMigrationsAsync());
+
+        // R1-shaped fixture rows written with plain SQL, as an existing deployment would hold them.
+        var captain = Guid.NewGuid();
+        var admin = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO auth.users (id, username, normalized_username, password_hash, lockout_enabled, access_failed_count, is_active, created_at, updated_at)
+            VALUES ({captain}, 'Fixture_Cap', 'fixture_cap', 'x', true, 0, true, {now}, {now}), ({admin}, 'fixture_adm', 'fixture_adm', 'x', true, 0, true, {now}, {now})
+            """);
+        await db.Database.ExecuteSqlAsync($"INSERT INTO auth.username_reservations VALUES ('fixture_cap', {captain}, {now})");
+        await db.Database.ExecuteSqlAsync($"INSERT INTO accounts.user_profiles VALUES ({captain}, 'Fixture Captain', {now})");
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO accounts.captains (user_id, phone_number, created_at, updated_at, admin_rating, rated_by_user_id, rated_at, admin_notes)
+            VALUES ({captain}, '0791234567', {now}, {now}, 4.25, {admin}, {now}, 'internal')
+            """);
+
+        await migrator.MigrateAsync();
+        Assert.Equal([R1, R2], await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(4.25m, await db.Database.SqlQuery<decimal>($"SELECT admin_rating AS \"Value\" FROM accounts.captains WHERE user_id = {captain}").SingleAsync());
+        Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM auth.username_reservations WHERE user_id = {captain}").SingleAsync());
+        Assert.Equal(
+            ["restaurant", "sweets_shop", "online_company", "online_page", "cafe", "retail", "grocery", "pharmacy", "bakery", "other"],
+            await db.Database.SqlQuery<string>($"SELECT code AS \"Value\" FROM reference.merchant_categories ORDER BY sort_order").ToListAsync());
+        Assert.Equal("3.6", await db.Database.SqlQuery<string>($"SELECT substring(extversion from '^[0-9]+\\.[0-9]+') AS \"Value\" FROM pg_extension WHERE extname = 'postgis'").SingleAsync());
+
+        // The seed is idempotent: re-running it neither duplicates nor overwrites rows.
+        await db.Database.ExecuteSqlAsync($"UPDATE reference.merchant_categories SET name_ar = 'معدّل' WHERE code = 'cafe'");
+        await db.Database.ExecuteSqlRawAsync(SeedSql());
+        Assert.Equal(10, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM reference.merchant_categories").SingleAsync());
+        Assert.Equal("معدّل", await db.Database.SqlQuery<string>($"SELECT name_ar AS \"Value\" FROM reference.merchant_categories WHERE code = 'cafe'").SingleAsync());
+
+        var constraints = await db.Database.SqlQuery<string>($"""
+            SELECT conname AS "Value" FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
+            WHERE n.nspname IN ('reference', 'accounts', 'pricing')
+            UNION SELECT indexname FROM pg_indexes WHERE schemaname IN ('reference', 'accounts', 'pricing')
+            """).ToListAsync();
+        foreach (var name in new[] { "uq_areas_scoped_normalized_name", "uq_areas_id_governorate", "fk_areas_parent_within_governorate", "ck_areas_not_own_parent",
+                     "uq_merchants_user", "fk_merchants_category", "ck_merchants_store_phone", "uq_merchant_pickups_merchant", "uq_merchant_pickups_id_merchant",
+                     "ck_merchant_pickups_not_null_island", "ck_merchant_area_prices_fee_step", "ck_merchant_area_prices_fee_positive", "pk_merchant_area_coverage" })
+            Assert.Contains(name, constraints);
+        Assert.Equal(0, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM information_schema.referential_constraints WHERE delete_rule = 'CASCADE'").SingleAsync());
+        Assert.Equal("geography", await db.Database.SqlQuery<string>(
+            $"SELECT udt_name::text AS \"Value\" FROM information_schema.columns WHERE table_schema = 'accounts' AND table_name = 'merchant_pickup_locations' AND column_name = 'pickup_point'").SingleAsync());
+    }
+
+    [Fact]
+    public async Task Down_to_R1_removes_R2_and_keeps_R1_rows_then_up_again_succeeds()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ShahmDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync();
+        await migrator.MigrateAsync(R1);
+        Assert.Equal(0, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_namespace WHERE nspname IN ('reference', 'pricing') AND EXISTS (SELECT 1 FROM pg_class WHERE relnamespace = pg_namespace.oid)").SingleAsync());
+        Assert.Equal(0, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_proc WHERE proname IN ('normalize_area_name', 'areas_enforce_single_level')").SingleAsync());
+        await migrator.MigrateAsync();
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+    }
+
+    [Fact]
+    public void Reviewed_idempotent_sql_matches_the_migrations()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<ShahmDbContext>().GetService<IMigrator>();
+        var r1 = migrator.GenerateScript(null, R1, MigrationsSqlGenerationOptions.Idempotent);
+        var r2 = migrator.GenerateScript(R1, R2, MigrationsSqlGenerationOptions.Idempotent);
+        // The committed R1 file carries one extra trailing newline from its original save; content is otherwise identical.
+        Assert.Equal(Normalize(r1), Normalize(ReadSql("AuthIdentityR1.idempotent.sql")));
+        Assert.Equal(Normalize(r2), Normalize(ReadSql("CatalogueMerchantsPricingR2.idempotent.sql")));
+    }
+
+    private static string Normalize(string sql) => sql.TrimStart('﻿').Replace("\r\n", "\n").TrimEnd('\n');
+
+    private static string ReadSql(string name)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "shahm", "Platform", "Persistence", "Migrations", "sql")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        return File.ReadAllText(Path.Combine(dir!.FullName, "shahm", "Platform", "Persistence", "Migrations", "sql", name));
+    }
+
+    /// <summary>The seed statement as shipped in the reviewed SQL (extracted, so the test runs the real text).</summary>
+    private static string SeedSql()
+    {
+        var sql = ReadSql("CatalogueMerchantsPricingR2.idempotent.sql");
+        var start = sql.IndexOf("INSERT INTO reference.merchant_categories", StringComparison.Ordinal);
+        var end = sql.IndexOf("ON CONFLICT DO NOTHING;", start, StringComparison.Ordinal) + "ON CONFLICT DO NOTHING;".Length;
+        return sql[start..end];
+    }
+}

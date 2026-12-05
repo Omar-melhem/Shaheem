@@ -14,7 +14,7 @@ internal sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<S
     {
         var connection = Environment.GetEnvironmentVariable("SHAHM_DESIGN_CONNECTION") ?? "Host=localhost;Database=shahm_design";
         var options = new DbContextOptionsBuilder<ShahmDbContext>()
-            .UseNpgsql(connection, o => o.MigrationsHistoryTable("__ef_migrations_history", "system"))
+            .UseNpgsql(connection, o => o.MigrationsHistoryTable("__ef_migrations_history", "system").UseNetTopologySuite())
             .UseSnakeCaseNamingConvention()
             .ConfigureWarnings(w => w.Ignore(CoreEventId.MappedPropertyIgnoredWarning))
             .Options;

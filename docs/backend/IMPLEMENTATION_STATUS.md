@@ -1,39 +1,87 @@
-# Backend implementation status (verified 2026-12-04)
+# Backend implementation status
 
-| Location | What it actually is |
-|---|---|
-| `backend/shahm/` | The single ASP.NET Core Web project (`net10.0`). It implements **authentication and Admin account lifecycle (R1)**: Identity in schema `auth`, sessions, refresh rotation, the RFC 9457 error contract, idempotent Admin commands, audit, health checks, OpenAPI (Development/Testing), and the offline `bootstrap-admin` command. Untracked in the outer repository (not committed) |
-| `backend/shahm/Modules/{Identity,Accounts,Finance,Tracking,Orders}/` | R1 code. Identity owns users, sessions and tokens. Accounts implements Create Captain. Finance and Tracking provide only the "create wallet / availability for a new Captain" ports. Orders provides only the active-delivery guard port. See [`ARCHITECTURE.md`](ARCHITECTURE.md) |
-| `backend/shahm/Modules/{Catalogue,Pricing,Dispatch}/` | Folders only (`.gitkeep`) |
-| `backend/shahm/Platform/` | Persistence (`ShahmDbContext`, migration `AuthIdentityR1`, reviewed idempotent SQL in `Persistence/Migrations/sql/`), problems, idempotency, audit, hosting, CLI |
-| `backend/tests/Integration/` | `Shahm.IntegrationTests` (xUnit v3 on Microsoft.Testing.Platform): **62 tests** against real disposable PostgreSQL. Each test class gets a fresh migrated database |
-| `backend/tests/Architecture/` | Empty (`.gitkeep`); boundary tests are not written yet |
-| `backend/shahm/docs/` | R4.1 design handoff package (reference only) |
-| `shahem/` | A separate Git repository (console project). Preserved unchanged; not the backend starting point |
+Checked 2026-12-05 against branch `merge/yousef-omar`, `HEAD` `488c579`, plus the uncommitted working tree, which now includes the R2 backend slice ([task record](../changes/2026-12-05-backend-implementation-r2.md)). Test counts below are **dated evidence** from [`../quality/VERIFICATION.md`](../quality/VERIFICATION.md).
+
+## What is where
+
+| Location | Git state | What it is |
+|---|---|---|
+| `backend/shahm/` (R1) | **Tracked**, committed in `488c579` | The single ASP.NET Core Web project (`net10.0`): authentication and Admin account lifecycle R1 |
+| `backend/tests/Integration/` | Tracked (R1 tests); `StagingTests.cs` and `TeamAccessTests.cs` uncommitted | `Shahm.IntegrationTests` (xUnit v3, Microsoft.Testing.Platform) against real disposable PostgreSQL; each test class gets a fresh migrated database |
+| Staging work | **Uncommitted** | Files: `Platform/Hosting/TeamAccess.cs`, `appsettings.Staging.json`, `backend/Dockerfile`, `backend/.dockerignore`, `backend/deploy/staging/runtime-grants.sql`, `backend/scripts/team-access-token.sh`. Changes to `AuthOptions.cs`, `BootstrapAdminCommand.cs`, `ShahmApplication.cs`, `ApiProblems.cs`, `Program.cs`, `shahm.csproj` and the test infrastructure. Task: [`../changes/2026-12-05-render-staging.md`](../changes/2026-12-05-render-staging.md) |
+| R2 backend slice | **Uncommitted** | Modules `Catalogue`, `Pricing`, the `Accounts` Merchant and Captain features, Identity rename support, migration `20261205130632_CatalogueMerchantsPricingR2` with its reviewed SQL, `Platform/Hosting/RequestHelpers.cs`, new integration test classes (`CatalogueTests`, `MerchantTests`, `PricingTests`, `CaptainAdminTests`, `MigrationTests`). Task: [`../changes/2026-12-05-backend-implementation-r2.md`](../changes/2026-12-05-backend-implementation-r2.md) |
+| `backend/tests/Architecture/` | Tracked (`.gitkeep`) | Empty; boundary tests not written |
+| `backend/shahm/docs/` | Tracked | R4.1 design handoff package (reference only; `SHA256SUMS.txt`) |
+| `shahem/` | **Untracked nested Git repository** | Separate console project (`shahem_backend`, prints "Hello, World!"). Preserved unchanged; not the backend starting point |
+
+## Verified implementation boundary
+
+**Auth R1 (implemented source + local runtime evidence):**
+- **Routes:**
+  - `POST /api/v1/auth/login`, `/refresh`, `/logout` and `GET /api/v1/auth/me`.
+  - `POST /api/v1/admin/captains` (registered only when provisioning is enabled).
+  - `POST /api/v1/admin/accounts/{userId}/password-reset` and `/status`.
+  - [Contract](API_CONTRACTS.md#implemented--authentication-and-admin-accounts-r1).
+- **Support writes and ports:** creating a Captain also writes `accounts.user_profiles`, `accounts.captains`, `auth.username_reservations`, `finance.wallets` (0 fils), `tracking.captain_availability` (unavailable), `system.audit_events` and `system.idempotency_records`. The ports are listed in [`ARCHITECTURE.md`](ARCHITECTURE.md#module-ownership-and-current-state).
+- **Offline command** `bootstrap-admin`.
+- **Database:**
+  - EF migration `20261204204606_AuthIdentityR1`: **16 application tables** (12 R1/business tables including the proposed `auth.username_reservations`, plus 4 Identity framework tables), plus the history table `system.__ef_migrations_history`.
+  - Reviewed idempotent SQL is in `backend/shahm/Platform/Persistence/Migrations/sql/`.
+  - Details: [`../database/SCHEMA.md`](../database/SCHEMA.md#implemented-subset--migration-authidentityr1-2026-12-04-localtest).
+  - Applied only to disposable local databases and the local Staging rehearsal. No hosted database exists.
+
+**R2 (implemented source + local tests, 2026-12-05):**
+- **Routes:** governorates, areas and area bundles (preview/commit); Merchant categories (read); Merchants (list, detail, create behind its gate, edit, pickup); per-Merchant pricing, coverage and price copy (preview/commit); Captain list, detail, profile edit and rating; own reads `GET /merchant/account`, `GET /merchant/destinations`, `GET /captain/profile`. [Contract](API_CONTRACTS.md#implemented--catalogue-merchants-pricing-and-captain-administration-r2).
+- **Database:** migration `20261205130632_CatalogueMerchantsPricingR2`: +7 tables (23 application tables), PostGIS, area-name normalization function, single-level trigger, seeded categories. [Schema](../database/SCHEMA.md#implemented-subset--migration-cataloguemerchantspricingr2-2026-12-05-localtest). Applied only to disposable local databases (PostgreSQL 18.6 + PostGIS 3.6.4 in Docker).
+- Merchant sign-in is now testable locally: a Merchant account can be created in `local-test`.
+
+**Not built:** orders, scheduled commitments, tracking and dispatch, finance and completion, realtime/outbox/background jobs, generated clients (R2 task record slices 3–6, with their blocking decisions). `accounts.captains.work_governorate_id` is guarded (no approved rule).
+
+**Staging:**
+- Prepared and **rehearsed locally** on 2026-12-05: container in `Staging`, local PostgreSQL, restricted runtime role, two team tokens.
+- **Not committed, not pushed, not deployed.** Hosted verification on Render/Neon is pending the owner's authorizations and accounts ([`STAGING_RENDER.md`](STAGING_RENDER.md)).
+
+**Frontend integration: none.**
+- No `/api/v1` call exists in `web_frontend/` or `mobile_frontend/`.
+- The Flutter auth repository is a "backend not configured" placeholder. The web portals use a browser-store prototype.
+- Wiring notes: [R1 frontend impact](../changes/2026-12-04-auth-identity.md#frontend-impact-frontend-folders-were-not-changed).
+
+## Dated test evidence
+
+| Date | Scope | Result | Record |
+|---|---|---|---|
+| 2026-12-04 | Initial R1 | 53 integration tests passed | [VERIFICATION](../quality/VERIFICATION.md) |
+| 2026-12-05 | Pre-commit review (forwarded headers, logout CSRF, OpenAPI codes) | 62 passed | same |
+| 2026-12-05 | Staging preparation (team access, Staging host/profile, validator) | **78 passed, 0 failed, 0 skipped** on fresh disposable PostgreSQL; plus the local container rehearsal | same |
+| 2026-12-05 | R2 backend slice (Catalogue, Merchants, pricing, Captain administration, migrations) | **102 passed, 0 failed, 0 skipped** on PostgreSQL 18.6 + PostGIS 3.6.4 | same |
 
 ## Capabilities
 
-| Capability | Approved direction | Implemented |
+| Capability | Decision | Implemented |
 |---|---|---|
-| ASP.NET Identity, shared for all roles; no public registration | D-A53, D-A97 | **Yes (R1)**: schema `auth`, one role per user, no Identity UI or API routes |
+| Shared ASP.NET Identity; no public registration | D-A53, D-A97 | **Yes (R1)**: schema `auth`, one role per user, no Identity UI or API routes |
 | JWT 15 min + server-side session check + refresh rotation and reuse detection | D-A53, D-A97 | **Yes (R1)** |
-| Session length | D-P44 open | **Local/test proposal only**: fixed 30 days. Other profiles refuse to start without the decision |
-| Password policy | D-P53 open | **Local/test proposal only**: 15–128 code points, local blocklist |
-| Never reuse usernames | D-P45 open (mechanism) | **Local/test proposal only**: `auth.username_reservations`. Provisioning is unmapped elsewhere |
-| One device session per Captain | D-A97 | **Yes (R1)**, enforced by a partial unique index |
-| Admin create Captain / reset password / suspend-activate | D-A53 | **Yes (R1)** |
-| Admin create Merchant | D-A53 | **No**: needs Catalogue (categories, governorates, areas) and pickup points |
-| REST `/api/v1`, OpenAPI | D-A53, D-A54 | **Partial**: auth routes; OpenAPI served in Development/Testing |
+| Session length | D-P44 open | **Configured per profile**, always fixed: 30 days in `local-test` and prepared `staging`. Other profiles need the D-P44 decision reference |
+| Admin create/reset password policy | D-P53 open | **Configured per profile**: 15–128 code points + local blocklist in `local-test` and prepared `staging` |
+| Never reuse usernames | Rule approved (D-A97); mechanism D-P45 open | `auth.username_reservations` is written by every provisioning path, in every profile: the offline `bootstrap-admin` command (one reservation for the first Admin), HTTP Captain and Merchant creation, and Captain renames (old name kept, new name reserved). What is gated is HTTP account creation: `local-test`; in `staging` Captain creation only with the provisioning authorization and Merchant creation never; elsewhere only with the D-P45 decision reference |
+| One device session per Captain | D-A97 | **Yes (R1)**: partial unique index |
+| Admin create Captain / reset password / suspend-reactivate | D-A53, D-A101 | **Yes (R1)**; suspension refusal with an active delivery (D-P54) |
+| Captain profile edit, rating and notes | D-A86, D-A101 | **Yes (R2)** |
+| Admin create Merchant | D-A53, D-A94 | **Yes (R2)**, behind its provisioning gate (never under the `staging` profile) |
+| Catalogue: governorates, areas, subdivisions, area bundles | D-A94, D-A100 | **Yes (R2)** |
+| Per-Merchant coverage, prices, price copy; Merchant orderable destinations | D-A95 | **Yes (R2)** |
+| REST `/api/v1`, OpenAPI | D-A54 | **Partial**: auth/account routes (R1) and the R2 routes. OpenAPI in Development, Testing and Staging, with per-operation error codes |
 | Generated typed Dart/TS clients | D-A54 | No |
-| RFC 9457 Problem Details with stable codes | D-A53 | **Yes (R1)** ([matrix](API_CONTRACTS.md#error-code-matrix)) |
-| Idempotent commands | D-A56 | **Yes** for Admin account commands (`system.idempotency_records`) |
-| Audit | Approved | **Yes** for sign-in, refresh reuse, logout and Admin account actions (`system.audit_events`) |
-| PostgreSQL + EF Core Npgsql, migrations | Yes | **Yes (R1)**: 16 tables. PostGIS is not used yet |
+| RFC 9457 Problem Details with stable codes | D-A54 | **Yes (R1)** ([matrix](API_CONTRACTS.md#error-code-matrix)) |
+| Idempotent commands | D-A56 | **Yes** for Admin account commands (R1) and every R2 command |
+| Audit | Approved | **Yes** for sign-in, refresh reuse, logout, Admin account actions, and R2 catalogue, Merchant, pricing and Captain writes (notes text never stored) |
+| PostgreSQL + EF Core Npgsql, migrations | D-A53 | **Yes (R1 + R2)**: 23 tables. PostGIS used for the pickup point (R2) |
 | Transactional outbox, SignalR, push | D-A55, D-A72 | No |
-| Orders, Dispatch, Pricing, Catalogue, Finance ledger | Approved | No |
+| Orders, dispatch, finance ledger, tracking | Approved rules | No (web prototype and Flutter client behaviour only; see [`../decisions/IMPLEMENTATION_ALIGNMENT.md`](../decisions/IMPLEMENTATION_ALIGNMENT.md)) |
 | Architecture tests | Proposed | No |
-| Production deployment, production migration, production secrets | — | **No**: these need separate instructions |
+| Shared Staging (Render Free + Neon Free, Postman-only) | Owner brief 2026-12-05 | **Prepared, uncommitted, not deployed**; rehearsed locally |
+| Production deployment, migration, secrets | — | **No**: these need separate instructions |
 
-## Local run (Development)
+## Local run
 
-Runbook: [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md). It covers the reproducible PostgreSQL in `backend/.local/` (`backend/scripts/local-postgres.sh`), user secrets, the Admin bootstrap (repeated after the database is recreated), the API on `http://localhost:5147`, browser rules, tests and `Network:TrustedProxies`. Nothing secret is checked in. `appsettings.json` sets no policy profile, so the app does not start until one is configured. `appsettings.Development.json` selects `local-test`.
+Runbook: [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md). `appsettings.json` sets no policy profile, so the app refuses to start until one is configured. `appsettings.Development.json` selects `local-test`. Nothing secret is checked in.

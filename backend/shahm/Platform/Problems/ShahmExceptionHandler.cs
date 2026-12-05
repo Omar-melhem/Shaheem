@@ -19,6 +19,17 @@ public sealed class ShahmExceptionHandler(ILogger<ShahmExceptionHandler> logger)
         ["pk_username_reservations"] = ApiProblems.UsernameUnavailable,
         ["uq_idempotency_actor_command_key"] = ApiProblems.ConcurrentUpdate,
         ["uq_captain_unrevoked_mobile_session"] = ApiProblems.ConcurrentUpdate,
+        ["uq_areas_scoped_normalized_name"] = ApiProblems.AreaNameConflict,
+        ["uq_merchants_user"] = ApiProblems.ConcurrentUpdate,
+        ["uq_merchant_pickups_merchant"] = ApiProblems.ConcurrentUpdate,
+        ["pk_merchant_area_prices"] = ApiProblems.ConcurrentUpdate,
+        ["pk_merchant_area_coverage"] = ApiProblems.ConcurrentUpdate,
+    };
+
+    /// <summary>Named check violations that the application validates first; a race still maps to a stable code.</summary>
+    private static readonly Dictionary<string, ProblemKind> KnownChecks = new(StringComparer.Ordinal)
+    {
+        ["ck_areas_single_level"] = ApiProblems.ConcurrentUpdate,
     };
 
     public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken ct)
@@ -59,6 +70,7 @@ public sealed class ShahmExceptionHandler(ILogger<ShahmExceptionHandler> logger)
     private static ProblemKind ClassifyPostgres(PostgresException pg) => pg.SqlState switch
     {
         PostgresErrorCodes.UniqueViolation when pg.ConstraintName is { } name && KnownConstraints.TryGetValue(name, out var kind) => kind,
+        PostgresErrorCodes.CheckViolation when pg.ConstraintName is { } check && KnownChecks.TryGetValue(check, out var checkKind) => checkKind,
         PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.LockNotAvailable => ApiProblems.ConcurrentUpdate,
         PostgresErrorCodes.AdminShutdown or PostgresErrorCodes.CrashShutdown or PostgresErrorCodes.CannotConnectNow
             or PostgresErrorCodes.TooManyConnections or PostgresErrorCodes.QueryCanceled => ApiProblems.ServiceUnavailable,

@@ -7,7 +7,11 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
+using Shahm.Modules.Accounts.Features.Captains;
 using Shahm.Modules.Accounts.Features.CreateCaptain;
+using Shahm.Modules.Accounts.Features.Merchants;
+using Shahm.Modules.Catalogue.Features;
+using Shahm.Modules.Catalogue.Infrastructure;
 using Shahm.Modules.Finance.Contracts;
 using Shahm.Modules.Finance.Infrastructure;
 using Shahm.Modules.Identity.Contracts;
@@ -18,6 +22,7 @@ using Shahm.Modules.Identity.Infrastructure;
 using Shahm.Modules.Identity.Security;
 using Shahm.Modules.Orders.Contracts;
 using Shahm.Modules.Orders.Infrastructure;
+using Shahm.Modules.Pricing.Features;
 using Shahm.Modules.Tracking.Contracts;
 using Shahm.Modules.Tracking.Infrastructure;
 using Shahm.Platform.Audit;
@@ -43,7 +48,7 @@ public static class ShahmApplication
         // Identity's email/phone columns are deliberately ignored (no email or phone sign-in in V1),
         // so EF's "mapped then ignored" model warning is expected and suppressed.
         services.AddDbContext<ShahmDbContext>(o => o
-            .UseNpgsql(connectionString, n => n.MigrationsHistoryTable("__ef_migrations_history", "system"))
+            .UseNpgsql(connectionString, n => n.MigrationsHistoryTable("__ef_migrations_history", "system").UseNetTopologySuite())
             .UseSnakeCaseNamingConvention()
             .ConfigureWarnings(w => w.Ignore(CoreEventId.MappedPropertyIgnoredWarning)));
 
@@ -77,6 +82,7 @@ public static class ShahmApplication
         services.AddScoped<ICaptainAvailabilityProvisioner, CaptainAvailabilityProvisioner>();
         services.AddScoped<ICaptainActiveDeliveryReader, OrdersNotYetStoredActiveDeliveryReader>();
         services.AddScoped<AuditWriter>();
+        services.AddScoped<AreaNames>();
         services.AddScoped<SessionStore>();
         services.AddScoped<ProfileReader>();
         return services;
@@ -88,6 +94,9 @@ public static class ShahmApplication
         services.AddShahmCore(builder.Configuration);
         services.AddSingleton<IValidateOptions<AuthOptions>, AuthOptionsValidator>();
         services.AddOptions<AuthOptions>().ValidateOnStart();
+        services.AddOptions<TeamAccessOptions>().Bind(builder.Configuration.GetSection(TeamAccessOptions.Section)).ValidateOnStart();
+        services.AddSingleton<IValidateOptions<TeamAccessOptions>, TeamAccessOptionsValidator>();
+        services.AddSingleton<TeamAccessGate>();
         var auth = builder.Configuration.GetSection(AuthOptions.Section).Get<AuthOptions>() ?? new AuthOptions();
 
         services.AddSingleton<PasswordPolicy>();
@@ -107,7 +116,9 @@ public static class ShahmApplication
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddSingleton<IConfigureOptions<JwtBearerOptions>, SessionAuthentication.ConfigureJwt>();
         services.AddAuthorizationBuilder()
-            .AddPolicy(ShahmRoles.Admin, p => p.RequireAuthenticatedUser().RequireRole(ShahmRoles.Admin));
+            .AddPolicy(ShahmRoles.Admin, p => p.RequireAuthenticatedUser().RequireRole(ShahmRoles.Admin))
+            .AddPolicy(ShahmRoles.Merchant, p => p.RequireAuthenticatedUser().RequireRole(ShahmRoles.Merchant))
+            .AddPolicy(ShahmRoles.Captain, p => p.RequireAuthenticatedUser().RequireRole(ShahmRoles.Captain));
 
         services.AddCors(o => o.AddPolicy(BrowserCorsPolicy, p => p
             .WithOrigins(auth.Browser.AllowedOrigins)
@@ -146,6 +157,10 @@ public static class ShahmApplication
         if (TrustedProxies.Read(app.Configuration).Count > 0) app.UseForwardedHeaders();
         app.UseExceptionHandler();
         app.UseStatusCodePages(StatusCodeProblems.WriteAsync);
+        // Team access (required in Staging) runs before routing, CORS, rate limiting and authentication,
+        // so nothing but the health endpoints is reachable without a team token.
+        if (app.Services.GetRequiredService<IOptions<TeamAccessOptions>>().Value.IsActive(app.Environment))
+            app.UseMiddleware<TeamAccessMiddleware>();
         if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing")) app.UseHsts();
         app.UseRouting();
         app.UseMiddleware<BodyLimitMiddleware>();
@@ -156,7 +171,8 @@ public static class ShahmApplication
 
         app.MapHealthChecks("/health/live", new() { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
-        if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+        // OpenAPI: Development/Testing, and Staging where the team access gate protects it.
+        if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing") || app.Environment.IsEnvironment(AuthOptions.StagingEnvironment))
             app.MapOpenApi("/openapi/{documentName}.json").AllowAnonymous();
 
         // Deny by default: every API route needs an authenticated session unless it opts out
@@ -166,10 +182,23 @@ public static class ShahmApplication
 
         var admin = api.MapGroup("/admin").RequireAuthorization(ShahmRoles.Admin);
         AdminAccountEndpoints.Map(admin);
-        if (app.Services.GetRequiredService<IOptions<AuthOptions>>().Value.AccountProvisioningEnabled)
+        // Account creation is gated: Captain creation by the provisioning switch; Merchant creation by
+        // the same switch except in Staging, whose provisioning authorization is scoped to Captains.
+        var authOptions = app.Services.GetRequiredService<IOptions<AuthOptions>>().Value;
+        if (authOptions.AccountProvisioningEnabled)
             CreateCaptainEndpoint.Map(admin);
-        // POST /api/v1/admin/merchants stays unmapped: it needs the Catalogue slice
-        // (reference.merchant_categories, governorates, areas) and merchant pickup storage.
+        AdminCaptainEndpoints.Map(admin);
+        CatalogueEndpoints.Map(admin);
+        AreaBundleEndpoints.Map(admin);
+        AdminMerchantEndpoints.Map(admin, authOptions.MerchantProvisioningEnabled);
+        PricingEndpoints.MapAdmin(admin);
+
+        var merchant = api.MapGroup("/merchant").RequireAuthorization(ShahmRoles.Merchant);
+        MerchantAccountEndpoint.Map(merchant);
+        PricingEndpoints.MapMerchant(merchant);
+
+        var captain = api.MapGroup("/captain").RequireAuthorization(ShahmRoles.Captain);
+        CaptainProfileEndpoint.Map(captain);
         return app;
     }
 

@@ -3,10 +3,60 @@
 Every change records: what changed, the decision (if any), the owning document, implementation status and verification. Database changes also update [`../database/EVOLUTION.md`](../database/EVOLUTION.md).
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 ## 2026-12-02 — local web startup restored
 
 Resolved committed merge conflicts that prevented Vite from loading the web app. Confirmed the Admin areas page in Chrome at `http://localhost:5173/`. [Task record](2026-12-02-local-web-startup.md) · [Web status](../frontend/web/IMPLEMENTATION_STATUS.md).
 =======
+=======
+## 2026-12-05 — backend R2: Catalogue, Merchants, coverage/pricing, Captain administration
+
+Task record: **[`2026-12-05-backend-implementation-r2.md`](2026-12-05-backend-implementation-r2.md)**. Status **partial**: slices 1–2 done and verified locally; slices 3–6 not started (blocked items listed there). Not committed, not pushed, not deployed; no remote database touched.
+
+- **Code:** modules `Catalogue` and `Pricing`; `Accounts` Merchant and Captain features; Identity `RenameAsync`/`SetFullNameAsync`; Merchant and Captain role groups with own-resource reads. Contract: [`../backend/API_CONTRACTS.md` → R2](../backend/API_CONTRACTS.md#implemented--catalogue-merchants-pricing-and-captain-administration-r2). Decisions applied: D-A86, D-A87, D-A94, D-A95, D-A97, D-A100, D-A101 (no decision changed; the register was not edited).
+- **Database:** migration `20261205130632_CatalogueMerchantsPricingR2` (+7 tables, PostGIS, normalization function, single-level trigger, category seed) with reviewed idempotent SQL. See [`../database/EVOLUTION.md`](../database/EVOLUTION.md) and the [implemented R1 + R2 ERD](../database/erd/SHAHM_DATABASE_IMPLEMENTED_2026-12-05_R2-catalogue.drawio). The ERD generator now renders exact types; the R1 diagram changed in one cell (`numeric(3,2)`).
+- **Gate scope:** `POST /admin/merchants` is never mapped under the `staging` profile. The Staging provisioning authorization covers Captains only. With provisioning off, `POST /admin/captains` now answers `405`.
+- **Docs fixed (finding a):** username reservations are written by the offline bootstrap in every profile; only HTTP account creation is gated. Merchant categories register discrepancy recorded in [`../decisions/OPEN_QUESTIONS.md`](../decisions/OPEN_QUESTIONS.md#register-discrepancies-recorded-not-decisions).
+- **Verification:** 102/102 integration tests on PostgreSQL 18.6 + PostGIS 3.6.4 (Docker, `postgis/postgis:18-3.6`, linux/amd64, 127.0.0.1:55433), plus migration upgrade/downgrade, SQL parity and no model drift ([`../quality/VERIFICATION.md`](../quality/VERIFICATION.md)).
+
+## 2026-12-05 — backend ERD and Class Diagram published
+
+- Added both editable diagrams to [the backend diagram index](../backend/diagrams/README.md). The R4.1 design is paired with the catalog-generated Auth R1 schema and a source view of the current Auth R1 classes and local Staging gate.
+- No product decision or database schema changed. [Task record and verification](2026-12-05-backend-diagrams.md).
+
+## 2026-12-05 — backend documentation aligned with project decisions
+
+Task record: **[`2026-12-05-backend-docs-alignment.md`](2026-12-05-backend-docs-alignment.md)**. Documentation only; no code, configuration, migration or Git history changed. No decision changed (the register was not edited).
+
+- **Backend docs:** all eight files in [`../backend/`](../backend/README.md) were reconciled with the register, the R1 source and the R4.1 design. The README is now the entry point.
+- **Key corrections:**
+  - Catalogue citation D-A88 → D-A94.
+  - "All commands POST" corrected: rating is a proposed PUT.
+  - OpenAPI is also served in Staging.
+  - Create Captain is also registered with the Staging provisioning authorization.
+  - A bad route ID returns `validation_failed` / `user_id_invalid`.
+  - `backend/shahm/` is tracked (not untracked).
+  - Development also allows the `5199` origins.
+  - `secrets` keeps an existing connection string, so check the target.
+  - Staging needs two distinct authorizations.
+- **Also updated:** `docs/decisions/OPEN_QUESTIONS.md` (D-P44/45/53/54 current handling), `docs/project/STATUS.md`, `docs/README.md`, `mobile_frontend/docs/project/PROJECT_STATUS.md`.
+- **Verification:** documentation checks only ([`../quality/VERIFICATION.md`](../quality/VERIFICATION.md)).
+
+## 2026-12-05 — shared Staging preparation (Render Free + Neon Free)
+
+Task record: **[`2026-12-05-render-staging.md`](2026-12-05-render-staging.md)**. Baseline `488c579`; local changes only, not committed, not pushed, not deployed.
+
+- **Backend:**
+  - `Staging` environment and `staging` policy profile. It needs the owner's Staging-scoped authorization reference and never counts as D-P44, D-P45 or D-P53.
+  - Policy values are now always explicit.
+  - Mandatory team access gate in Staging (`403 team_access_denied`), with digest-only configuration and constant-time comparison.
+  - OpenAPI in Staging behind the gate.
+  - Clean exit with status 1 on refused configuration in containers.
+- **Deployment assets:** `backend/Dockerfile` (pinned SDK 10.0.404 / ASP.NET 10.0.15), `.dockerignore`, `deploy/staging/runtime-grants.sql`, `scripts/team-access-token.sh`; runbook [`../backend/STAGING_RENDER.md`](../backend/STAGING_RENDER.md).
+- **Decisions:** none recorded or changed.
+- **Verification:** 78/78 tests. Mutation check: 6 gate tests fail without the middleware. Local container rehearsal in Staging with a restricted runtime login and two team tokens — [`../quality/VERIFICATION.md`](../quality/VERIFICATION.md).
+
+>>>>>>> origin/merge/yousef-omar
 ## 2026-12-04 — authentication and Admin account lifecycle (R1)
 
 Task record: **[`2026-12-04-auth-identity.md`](2026-12-04-auth-identity.md)**. Branch `merge/yousef-omar` (`e417ea9`); local changes only, not committed, not deployed.

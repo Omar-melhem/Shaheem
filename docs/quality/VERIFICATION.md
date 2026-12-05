@@ -2,6 +2,73 @@
 
 Record actual runs only, with the date, the command and the result. Planned checks are labelled as planned.
 
+## 2026-12-05 — backend R2: Catalogue, Merchants, pricing, Captain administration (task [`../changes/2026-12-05-backend-implementation-r2.md`](../changes/2026-12-05-backend-implementation-r2.md))
+
+Environment:
+- macOS (Darwin 25.6, Apple Silicon), .NET SDK 10.0.403, EF Core 10.0.15, Npgsql 10.0.4 (+ NetTopologySuite plugin 10.0.4).
+- **PostGIS test target** (owner-approved): image `postgis/postgis:18-3.6`, digest `sha256:4a43e3c3e5d55b9208240fc71db543b79c638766280c625a425bd0a2390989c4`, platform `linux/amd64` (emulated), container `shahm-pg-postgis-test` on `127.0.0.1:55433`, PostgreSQL 18.6, PostGIS 3.6.4.
+- The instance on port 5432 and the owner's cluster on `127.0.0.1:55432` were **not touched**.
+
+**Nothing was committed, pushed or deployed; no hosted database was touched.**
+
+| Scope | Command / method | Result |
+|---|---|---|
+| Baseline | Full suite on the PostGIS target before any change | **78 passed**, 0 failed, 0 skipped |
+| Build | `dotnet build` (Web + tests) | Succeeded |
+| Integration suite | `SHAHM_TEST_POSTGRES="Host=127.0.0.1;Port=55433;Username=shahm_test;Database=postgres" dotnet test --project tests/Integration/Shahm.IntegrationTests.csproj` | **total 102, failed 0, succeeded 102, skipped 0** (11 s), after the last code change. New: `CatalogueTests` 6, `MerchantTests` 5, `PricingTests` 5, `CaptainAdminTests` 4, `MigrationTests` 3, `StagingProvisioningScopeTests` 1 |
+| Clean migrate | `dotnet ef database update` on an empty database | Both migrations recorded; `postgis` extension present |
+| Upgrade R1 → R2 | `MigrationTests` (EF) and the reviewed SQL with `psql -v ON_ERROR_STOP=1` on an R1 database with fixture rows, applied twice | Fixture rows kept (rating 4.25, 1 reservation); 10 categories; second run a no-op |
+| Downgrade | `MigrationTests`: R2 → R1 → R2 | R2 objects (tables, both functions) removed; R1 rows kept; up again succeeds |
+| SQL parity | `pg_dump --schema-only` of the SQL-upgraded vs the EF-migrated database; `MigrationTests` compares the reviewed files with `IMigrator.GenerateScript` | Identical except whitespace inside the two function bodies and pg_dump's random `\restrict` tokens; both reviewed files match the migrator (R1 file differs only by one pre-existing trailing newline) |
+| Model drift | `dotnet ef migrations has-pending-model-changes` | No changes |
+| Catalog checks | `psql` over `pg_constraint`/`pg_indexes` | 35 FKs, all `RESTRICT`, 0 `CASCADE`; named constraints as listed in [`../database/RELATIONSHIPS_AND_CONSTRAINTS.md`](../database/RELATIONSHIPS_AND_CONSTRAINTS.md#implemented-r2-cataloguemerchantspricingr2) |
+| Normalization | `reference.normalize_area_name` on the R4.1 examples | Matches (`ام اذينه`, `amman`, `ος`, `i̇stanbul`) |
+| Runtime grants | `runtime-grants.sql` with a scratch runtime role; R2 writes in a rolled-back transaction | Writes allowed; `DELETE` on `reference.areas` and `INSERT` into `reference.merchant_categories` denied |
+| Local API + OpenAPI | `dotnet run` (Development, scratch database in the container, `127.0.0.1:5299`); `GET /openapi/v1.json`; unauthenticated calls | 27 API paths, `area_name_conflict` and `preview_outdated` in the catalog; R2 routes → `401 authentication_required`. Authenticated flows are covered by the integration suite on the real host |
+| ERD | `generate_implemented_erd.py` against R1-only and R1 + R2 databases | R1 diagram: one-cell diff (`numeric(3,2)`); R2 diagram: 23 tables, 142 columns, 35 FKs; XML well-formed. Not opened in draw.io |
+| Whitespace and links | `git diff --check`; trailing-whitespace grep on untracked files; relative-link and anchor script over the edited markdown | Clean; 0 broken links |
+| Cleanup | — | Scratch databases and role dropped; only `postgres` remains in the container. The container itself is kept for review (remove with `docker rm -f shahm-pg-postgis-test`) |
+
+Not testable yet (no orders, dispatch, wallet or tracking code): first-winner acceptance, arrival/cancel races, simultaneous recharges, completion retries, revoked or late location access.
+
+## 2026-12-05 — backend documentation alignment (task [`../changes/2026-12-05-backend-docs-alignment.md`](../changes/2026-12-05-backend-docs-alignment.md))
+
+**Documentation checks only.** No build, test, runtime or hosted check was run in this task, and the counts quoted in the edited docs are the earlier dated results below.
+
+| Scope | Command / method | Result |
+|---|---|---|
+| Whitespace | `git diff --check` | Clean (exit 0) |
+| Links | Relative-link and heading-anchor script over `docs/backend/*.md`, `docs/changes/*.md`, `docs/decisions/*.md`, `docs/project/*.md`, `docs/README.md`, `mobile_frontend/docs/project/PROJECT_STATUS.md` | 0 broken (after restoring the `#error-code-matrix` anchor used by the R1 record and fixing two internal anchors) |
+| Cited paths | `test -e` on the source, script, config and SQL paths named in the edited docs | All exist |
+| R4.1 package intact | `shasum -a 256 -c backend/shahm/docs/SHA256SUMS.txt` | All OK |
+| Source comparison | Manual reading of the endpoint, options, pipeline, problem, idempotency, cookie, script and appsettings sources against each edited statement | Corrections listed in the task record |
+| Conversation link | Fetch of the owner-designated shared chat | Not readable (empty "Shared chat" page); the local 2026-12-02 handoff was used |
+
+## 2026-12-05 — shared Staging preparation (task [`../changes/2026-12-05-render-staging.md`](../changes/2026-12-05-render-staging.md))
+
+Environment:
+- macOS (Darwin 25.6), .NET SDK 10.0.403.
+- PostgreSQL 18.4 (`backend/scripts/local-postgres.sh`, `127.0.0.1:55432`).
+- Docker 29.9.2 (Docker Desktop).
+- Base images `mcr.microsoft.com/dotnet/sdk:10.0.404` / `aspnet:10.0.15`. Their digests are recorded in `backend/Dockerfile`.
+
+**Nothing was deployed.** Render, Neon, branch push and TLS to Neon were not exercised.
+
+| Scope | Command / method | Result | Notes |
+|---|---|---|---|
+| Builds | `dotnet build` (Web + tests) | 0 warnings, 0 errors | — |
+| Integration suite | `eval "$(backend/scripts/local-postgres.sh test-env)"; cd backend && dotnet test --project tests/Integration/Shahm.IntegrationTests.csproj` | **total 78, failed 0, succeeded 78, skipped 0**; 3 runs after the last code change | 16 new tests: team access, Staging host, startup refusals, validators. 0 test databases left |
+| Gate regressions | Team access middleware disabled temporarily, suite run, code restored | **6 failed** (5 team-access, 1 Staging host); 72 passed | — |
+| Image | `docker build --file backend/Dockerfile --tag shahm-api-staging:local backend` (arm64), plus `--platform linux/amd64` | Both built. Image ≈ 392 MB, user `app`, port 10000, runtime 10.0.15, no `appsettings.Development.json`, no secret-like layers/args. amd64 ran as x86_64 under emulation | Context excludes tests, scripts, docs, `.local/` |
+| Fail closed (container) | `docker run` with no environment, with `Development`, and with `Staging` without team digests | Each **exits with status 1** and a message naming the missing keys | Before the `Program.cs` fix the process hung "up" as PID 1 after the unhandled exception |
+| Migration as operator | `psql -v ON_ERROR_STOP=1 -f AuthIdentityR1.idempotent.sql` on a rehearsal database | `20261204204606_AuthIdentityR1` recorded | — |
+| Runtime grants | `psql -v runtime_role=… -f backend/deploy/staging/runtime-grants.sql` | 16 tables granted as designed. As the runtime login: `CREATE TABLE` → permission denied; `DELETE FROM system.audit_events` → permission denied | — |
+| Operator bootstrap in Staging | `ASPNETCORE_ENVIRONMENT=Staging dotnet run … bootstrap-admin --password-stdin` | Without `StagingScopeAuthorization`: refused (exit 3, reason printed). With a reference labelled **REHEARSAL-ONLY (not an owner authorization)**: Admin created. Password not in the output | No JWT keys needed |
+| Two-developer flow | Container in `Staging`, as the restricted runtime login, two team tokens from `team-access-token.sh`; Python client | No team token: login and OpenAPI → `403 team_access_denied`. With token: OpenAPI 200. Admin (dev1): browser login (cookie only), me, refresh rotated, create Captain 201, replay `Idempotent-Replayed: true`. Captain (dev2): native login (body refresh, no cookie), me = Captain, Admin route `403 forbidden`, native refresh 200. Admin logout without CSRF 403, with CSRF 200 (cookie cleared), then me 401 / refresh 401; Captain unaffected. Also password reset (1 session revoked, old password 401), suspend (login 401) and reactivate | Container log: 0 occurrences of either token, the Admin password or the runtime password; no error lines |
+| Cleanup | — | Rehearsal container, database, runtime role and all secret files removed | `shahm_local` untouched |
+
+Not run: Render deploy, Neon, real HTTPS/TLS (`SSL Mode=VerifyFull`, `Channel Binding=Require` not exercised locally), browser clients (this stage is Postman-only).
+
 ## 2026-12-05 — authentication R1 pre-commit review (task [`../changes/2026-12-04-auth-identity.md`](../changes/2026-12-04-auth-identity.md#pre-commit-review-follow-up-2026-12-05))
 
 Environment:
