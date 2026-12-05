@@ -4,14 +4,22 @@ namespace Shahm.Modules.Identity.Security;
 
 /// <summary>
 /// Authentication configuration (section <c>Auth</c>). Session, password and username-reservation
-/// values are POLICY: the <c>local-test</c> profile carries technical proposals (D-P44, D-P53,
-/// D-P45) and is refused outside Development/Testing. Any other profile must name the owner
-/// decisions that approved its values, or the application does not start.
+/// values are POLICY and must always be configured explicitly (no silent defaults):
+/// <list type="bullet">
+/// <item><c>local-test</c>: technical proposals (D-P44, D-P53, D-P45); Development/Testing only.</item>
+/// <item><c>staging</c>: the shared Staging environment only; needs the owner's written authorization of
+/// the Staging values (<see cref="PolicyApprovals.StagingScopeAuthorization"/>). It is scoped to Staging
+/// and never stands in for, or records, a product-wide decision.</item>
+/// <item>Any other profile: must name the owner decisions that approved its values.</item>
+/// </list>
+/// Without that, the application (and the bootstrap command) refuses to start.
 /// </summary>
 public sealed class AuthOptions
 {
     public const string Section = "Auth";
     public const string LocalTestProfile = "local-test";
+    public const string StagingProfile = "staging";
+    public const string StagingEnvironment = "Staging";
 
     /// <summary><c>local-test</c>, or a name for an owner-approved policy set.</summary>
     public string PolicyProfile { get; set; } = "";
@@ -31,10 +39,23 @@ public sealed class AuthOptions
     public string IdempotencyFingerprintKey { get; set; } = "";
 
     public bool IsLocalTestProfile => string.Equals(PolicyProfile, LocalTestProfile, StringComparison.Ordinal);
+    public bool IsStagingProfile => string.Equals(PolicyProfile, StagingProfile, StringComparison.Ordinal);
 
-    /// <summary>Admin account creation needs a username reservation design (D-P45).</summary>
+    /// <summary>
+    /// Admin account creation needs a username reservation design (D-P45): the local proposal, a
+    /// Staging-scoped authorization under the <c>staging</c> profile, or the product decision.
+    /// </summary>
     public bool AccountProvisioningEnabled =>
-        IsLocalTestProfile || !string.IsNullOrWhiteSpace(Approvals.UsernameReservationDecision);
+        IsLocalTestProfile
+        || (IsStagingProfile ? !string.IsNullOrWhiteSpace(Approvals.StagingProvisioningAuthorization)
+                             : !string.IsNullOrWhiteSpace(Approvals.UsernameReservationDecision));
+
+    /// <summary>
+    /// Merchant account creation uses the same gate, except under the <c>staging</c> profile: the
+    /// Staging provisioning authorization covers synthetic Captain accounts only, so it never enables
+    /// Merchant creation. Widening it to Merchants needs its own owner authorization (not configured).
+    /// </summary>
+    public bool MerchantProvisioningEnabled => AccountProvisioningEnabled && !IsStagingProfile;
 }
 
 public sealed class JwtOptions
@@ -53,19 +74,20 @@ public sealed class JwtOptions
 
 public sealed class SessionPolicyOptions
 {
-    /// <summary>Only <c>fixed</c> is implemented: the session ends at login + lifetime (D-P44 proposal).</summary>
-    public string Mode { get; set; } = "fixed";
+    /// <summary>Only <c>fixed</c> is implemented: the session ends at login + lifetime. Must be configured.</summary>
+    public string Mode { get; set; } = "";
 
-    public int LifetimeDays { get; set; } = 30;
+    /// <summary>Fixed session length in days. Must be configured (no default).</summary>
+    public int LifetimeDays { get; set; }
 }
 
 public sealed class PasswordPolicyOptions
 {
-    /// <summary>Minimum Unicode code points for Admin-set passwords (local proposal: 15).</summary>
-    public int MinCodePoints { get; set; } = 15;
+    /// <summary>Minimum Unicode code points for Admin-set passwords. Must be configured (no default).</summary>
+    public int MinCodePoints { get; set; }
 
-    /// <summary>Maximum Unicode code points (128).</summary>
-    public int MaxCodePoints { get; set; } = 128;
+    /// <summary>Maximum Unicode code points. Must be configured (no default).</summary>
+    public int MaxCodePoints { get; set; }
 }
 
 public sealed class LockoutPolicyOptions
@@ -101,12 +123,25 @@ public sealed class BrowserOptions
     public string CsrfHeaderName { get; set; } = "X-Shahm-Csrf";
 }
 
-/// <summary>Owner decision references that make a non-local policy set legitimate.</summary>
+/// <summary>Owner references that make a non-local policy set legitimate.</summary>
 public sealed class PolicyApprovals
 {
+    /// <summary>Product-wide decision references (D-P44 session, D-P53 password, D-P45 reservation).</summary>
     public string SessionPolicyDecision { get; set; } = "";
     public string PasswordPolicyDecision { get; set; } = "";
     public string UsernameReservationDecision { get; set; } = "";
+
+    /// <summary>
+    /// <c>staging</c> profile only: reference to the owner's written authorization of the exact Staging
+    /// session and password values, scoped to the shared Staging environment. Not a product decision.
+    /// </summary>
+    public string StagingScopeAuthorization { get; set; } = "";
+
+    /// <summary>
+    /// <c>staging</c> profile only: reference to the owner's authorization to provision accounts (with
+    /// username reservations) in Staging. Without it, account creation stays unmapped there.
+    /// </summary>
+    public string StagingProvisioningAuthorization { get; set; } = "";
 }
 
 /// <summary>Fails startup when the authentication configuration is unsafe or unapproved.</summary>
@@ -114,16 +149,7 @@ public sealed class AuthOptionsValidator(IHostEnvironment environment) : IValida
 {
     public ValidateOptionsResult Validate(string? name, AuthOptions o)
     {
-        var errors = new List<string>();
-
-        if (string.IsNullOrWhiteSpace(o.PolicyProfile))
-            errors.Add("Auth:PolicyProfile is required.");
-        else if (o.IsLocalTestProfile && !(environment.IsDevelopment() || environment.IsEnvironment("Testing")))
-            errors.Add("The local-test auth policy profile is allowed only in Development or Testing.");
-        else if (!o.IsLocalTestProfile &&
-                 (string.IsNullOrWhiteSpace(o.Approvals.SessionPolicyDecision) ||
-                  string.IsNullOrWhiteSpace(o.Approvals.PasswordPolicyDecision)))
-            errors.Add("A non-local auth profile must reference the owner-approved session (D-P44) and password (D-P53) decisions.");
+        var errors = new List<string>(PolicyErrors(o, environment));
 
         if (string.IsNullOrWhiteSpace(o.Jwt.Issuer)) errors.Add("Auth:Jwt:Issuer is required.");
         if (string.IsNullOrWhiteSpace(o.Jwt.Audience)) errors.Add("Auth:Jwt:Audience is required.");
@@ -138,14 +164,6 @@ public sealed class AuthOptionsValidator(IHostEnvironment environment) : IValida
             errors.Add("Auth:IdempotencyFingerprintKey must be a base64 value of at least 32 bytes.");
         else if (signingKey is not null && fingerprintKey.AsSpan().SequenceEqual(signingKey))
             errors.Add("Auth:IdempotencyFingerprintKey must differ from the JWT signing key.");
-
-        if (!string.Equals(o.Session.Mode, "fixed", StringComparison.Ordinal))
-            errors.Add("Auth:Session:Mode supports only 'fixed' (sliding sessions are not implemented; D-P44 open).");
-        if (o.Session.LifetimeDays is < 1 or > 90) errors.Add("Auth:Session:LifetimeDays must be 1–90.");
-
-        if (o.Password.MinCodePoints < 8) errors.Add("Auth:Password:MinCodePoints must be at least 8 (D-A65 floor).");
-        if (o.Password.MaxCodePoints is < 64 or > 128) errors.Add("Auth:Password:MaxCodePoints must be 64–128.");
-        if (o.Password.MinCodePoints > o.Password.MaxCodePoints) errors.Add("Auth:Password:MinCodePoints exceeds MaxCodePoints.");
 
         if (o.Lockout.MaxFailedAttempts < 1) errors.Add("Auth:Lockout:MaxFailedAttempts must be positive.");
         if (o.Lockout.LockoutMinutes < 1) errors.Add("Auth:Lockout:LockoutMinutes must be positive.");
@@ -164,6 +182,41 @@ public sealed class AuthOptionsValidator(IHostEnvironment environment) : IValida
         if (string.IsNullOrWhiteSpace(o.Browser.CsrfHeaderName)) errors.Add("Auth:Browser:CsrfHeaderName is required.");
 
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
+    }
+
+    /// <summary>
+    /// Whether the session and password policy may run in this environment, and whether its values
+    /// are explicit and in range. Shared by the API's startup validation and the bootstrap command.
+    /// </summary>
+    public static IReadOnlyList<string> PolicyErrors(AuthOptions o, IHostEnvironment environment)
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(o.PolicyProfile))
+            errors.Add("Auth:PolicyProfile is required.");
+        else if (o.IsLocalTestProfile)
+        {
+            if (!(environment.IsDevelopment() || environment.IsEnvironment("Testing")))
+                errors.Add("The local-test auth policy profile is allowed only in Development or Testing.");
+        }
+        else if (o.IsStagingProfile)
+        {
+            if (!environment.IsEnvironment(AuthOptions.StagingEnvironment))
+                errors.Add("The staging auth policy profile is allowed only in the Staging environment.");
+            if (string.IsNullOrWhiteSpace(o.Approvals.StagingScopeAuthorization))
+                errors.Add("The staging profile needs Auth:Approvals:StagingScopeAuthorization: a reference to the owner's authorization of the Staging session and password values.");
+        }
+        else if (string.IsNullOrWhiteSpace(o.Approvals.SessionPolicyDecision) ||
+                 string.IsNullOrWhiteSpace(o.Approvals.PasswordPolicyDecision))
+            errors.Add("A non-local auth profile must reference the owner-approved session (D-P44) and password (D-P53) decisions.");
+
+        if (!string.Equals(o.Session.Mode, "fixed", StringComparison.Ordinal))
+            errors.Add("Auth:Session:Mode must be configured as 'fixed' (sliding sessions are not implemented; D-P44 open).");
+        if (o.Session.LifetimeDays is < 1 or > 90) errors.Add("Auth:Session:LifetimeDays must be configured, 1–90.");
+
+        if (o.Password.MinCodePoints < 8) errors.Add("Auth:Password:MinCodePoints must be configured, at least 8 (D-A65 floor).");
+        if (o.Password.MaxCodePoints is < 64 or > 128) errors.Add("Auth:Password:MaxCodePoints must be configured, 64–128.");
+        if (o.Password.MinCodePoints > o.Password.MaxCodePoints) errors.Add("Auth:Password:MinCodePoints exceeds MaxCodePoints.");
+        return errors;
     }
 
     internal static byte[]? DecodeKey(string value)

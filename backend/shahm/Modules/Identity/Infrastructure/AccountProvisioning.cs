@@ -52,4 +52,40 @@ internal sealed class AccountProvisioning(
         db.Set<UserProfile>().Add(new UserProfile { UserId = user.Id, FullName = fullName, UpdatedAt = now });
         return (new ProvisionedIdentity(user.Id, user.UserName, now), null);
     }
+
+    /// <inheritdoc />
+    public async Task<(bool Changed, ApiFailure? Failure)> RenameAsync(Guid userId, string canonicalUsername, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Renaming must run inside the command transaction.");
+
+        var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
+        var normalized = UsernameRules.Normalize(canonicalUsername);
+        if (user.UserName == canonicalUsername) return (false, null);
+
+        if (user.NormalizedUserName != normalized)
+        {
+            // The new name must be free or already reserved by this same user (an earlier name of theirs).
+            var reservation = await db.Set<UsernameReservation>().SingleOrDefaultAsync(r => r.NormalizedUsername == normalized, ct);
+            if (reservation is not null && reservation.UserId != userId)
+                return (false, ApiFailure.Field(ApiProblems.UsernameUnavailable, "username", "username_unavailable"));
+            if (reservation is null)
+                db.Set<UsernameReservation>().Add(new UsernameReservation { NormalizedUsername = normalized, UserId = userId, ReservedAt = clock.GetUtcNow() });
+        }
+        // The old name's reservation row stays in place, so it can never be given to another account.
+        user.UserName = canonicalUsername;
+        user.NormalizedUserName = normalized;
+        user.UpdatedAt = clock.GetUtcNow();
+        return (true, null);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> SetFullNameAsync(Guid userId, string? fullName, CancellationToken ct)
+    {
+        var profile = await db.Set<UserProfile>().SingleAsync(p => p.UserId == userId, ct);
+        if (profile.FullName == fullName) return false;
+        profile.FullName = fullName;
+        profile.UpdatedAt = clock.GetUtcNow();
+        return true;
+    }
 }

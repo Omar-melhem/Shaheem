@@ -31,8 +31,13 @@ debug demo (Task 37) installed.
 | Account deletion | Confirmed, typed outcomes (D-A78) | **Flow implemented**; production adapter = not configured (nothing sent or deleted) | Deletion contract **D-P39** |
 | Demo | Updated manifest/fixtures, removable | **Updated**; dry run OK on live tree; `--apply` rehearsed on a full copy (analyze + 972 tests passed); live demo still installed | — |
 
-**API-dependent gaps (none of these exist in the checkout; `backend/` is
-empty):** active-order read model/endpoint; offers list/accept/decline
+**API-dependent gaps (as of 2026-12-05 `backend/shahm/` implements
+authentication R1, Admin account commands and, uncommitted, the R2 slice:
+Catalogue, Merchants, pricing and Captain administration. For the Captain app
+R2 adds only `GET /api/v1/captain/profile` (name, phone, availability flag,
+wallet balance, Admin rating 0–5 with `ratedAt`; no notes). No Flutter code
+calls the backend. The items below still do not exist — see
+[`../../../docs/backend/IMPLEMENTATION_STATUS.md`](../../../docs/backend/IMPLEMENTATION_STATUS.md)):** active-order read model/endpoint; offers list/accept/decline
 commands; wallet balance + commission-debit history; lifetime delivery
 statistics; rating read model; account-deletion command and session
 revocation; availability command; push token registration and order-event
@@ -206,9 +211,12 @@ tests now use the owner's demo username from `auth.json`.
 - **Backend direction (approved, D-A43, D-A53–D-A56):** ASP.NET Core Web API,
   ASP.NET Identity, PostgreSQL/EF Core, REST `/api/v1` with OpenAPI, the
   JWT/refresh/one-device session model and RFC 9457 errors are approved
-  (ledger D-P02). No backend has been implemented yet, and the concrete
-  OpenAPI endpoints, DTOs, auth scopes and SignalR event schemas are not yet
-  written; Flutter integration and code migration are not implemented.
+  (ledger D-P02). **Update 2026-12-05:** authentication R1 is implemented in
+  `backend/shahm/` (login/refresh/logout/me with `captain_mobile` body refresh,
+  Admin create Captain/reset/status; OpenAPI in Development/Testing/Staging;
+  contract in [`../../../docs/backend/API_CONTRACTS.md`](../../../docs/backend/API_CONTRACTS.md)).
+  Business endpoints, DTOs and SignalR event schemas are not written; Flutter
+  integration and code migration are not implemented.
 - **Real sign-in:** an API-backed `AuthRepository` (`signIn`,
   `validateSession`, `getCurrentUser`) plus secure credential storage.
   Approved architecture under D-A53–D-A56; **blocked on implementation and concrete OpenAPI contract**, not on owner permission.
@@ -265,7 +273,7 @@ in §5 remain historical.
 
 | Item | Detail |
 |---|---|
-| Password length unit (owner decision required) | Flutter `Validators.loginPassword` counts Unicode code points (`runes.length`); ASP.NET Core Identity's `PasswordValidator` counts UTF-16 code units (`password.Length`), has no maximum, and rejects whitespace-only passwords. The units differ only for supplementary characters (e.g. emoji) at the 8/128 boundaries. Not changed; the backend contract must state one unit (Task 04 review) |
+| Password length unit (owner decision required) | Flutter `Validators.loginPassword` counts Unicode code points (`runes.length`); ASP.NET Core Identity's `PasswordValidator` counts UTF-16 code units (`password.Length`), has no maximum, and rejects whitespace-only passwords. The units differ only for supplementary characters (e.g. emoji) at the 8/128 boundaries. Not changed; the backend contract must state one unit (Task 04 review). **Backend R1 (2026-12-05):** counts Unicode code points for both the sign-in maximum and the create/reset policy, matching Flutter; Identity's own validator is not used for length ([`AUTHORIZATION_AND_SESSIONS.md`](../../../docs/backend/AUTHORIZATION_AND_SESSIONS.md#3-credential-rules-by-layer)) |
 | Semantic status colors (owner decision required) | The `AppTextFormField` resting border now uses `AppColor.inputBorder` (`inkMuted`, 5.37:1 on white, 4.74:1 on cream; Task 10). Still open: the error color is Material's default `#B00020` (`AppTheme` sets no `error`) and the disabled border is the Material 3 fallback (`onSurface` alpha 97); exact semantic error/warning/success/disabled colors are **not approved**. Web token sources not synchronized |
 | Unused legacy `SplashBloc` | `lib/view/screens/splash_screen/bloc/` is not used. It is the only `flutter analyze` finding (info: `meta` not a declared dependency). Removal **approved** (D-A64); inspect usage before deleting, retain SplashCubit. Not yet done |
 | Fonts | **Resolved (Task 10, 2026-11-15):** IBM Plex Sans Arabic (official IBM release 1.1.0, SIL OFL 1.1) bundled in weights 300–700 and registered as `IBMPlexSansArabic`; theme, `TextThemeStyle`, text widgets and button labels use it. Not bundled: weights 100, 200 and 450 |

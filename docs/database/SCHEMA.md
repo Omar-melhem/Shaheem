@@ -1,4 +1,4 @@
-# Schema overview (proposed; R1 subset implemented)
+# Schema overview (proposed; R1 and R2 subsets implemented)
 
 **32 storage tables + 6 read models** — the R2 starting point, unchanged in count by the 2026-12-02 alignment (three columns were added, no table). The editable ERD R3 in [`erd/`](erd/README.md) shows the same 32 + 6 and 63 FKs. The number is not a target: add a table only for a proven need.
 
@@ -16,6 +16,21 @@ The first EF Core migration creates **16 tables** in PostgreSQL. It has been app
 | Framework (ASP.NET Identity, schema version 1) | `auth.user_claims`, `auth.user_logins`, `auth.user_tokens`, `auth.role_claims` | Required by Identity's store. No R1 feature writes them. Not counted in the 32 business tables |
 
 Details: [`DATA_DICTIONARY.md` → Implemented R1](DATA_DICTIONARY.md#implemented-r1-authidentityr1--differences-from-the-design) and [`RELATIONSHIPS_AND_CONSTRAINTS.md` → Implemented R1](RELATIONSHIPS_AND_CONSTRAINTS.md#implemented-r1-authidentityr1).
+
+## Implemented subset — migration `CatalogueMerchantsPricingR2` (2026-12-05, local/test)
+
+The second migration, `20261205130632_CatalogueMerchantsPricingR2`, is additive: R1 and its reviewed SQL are unchanged. It adds **7 tables** (23 in total), the PostGIS extension, two SQL functions and one trigger. It has been applied only to disposable local databases (PostgreSQL 18.6 + PostGIS 3.6.4 in Docker); no hosted or production database has it. Editable diagram: [`erd/SHAHM_DATABASE_IMPLEMENTED_2026-12-05_R2-catalogue.drawio`](erd/SHAHM_DATABASE_IMPLEMENTED_2026-12-05_R2-catalogue.drawio). Reviewed SQL: `backend/shahm/Platform/Persistence/Migrations/sql/CatalogueMerchantsPricingR2.idempotent.sql` (apply after the R1 file).
+
+| Group | Tables | Relation to the design |
+|---|---|---|
+| Catalogue (`reference`) | `reference.governorates`, `reference.areas` | As designed (D-A94, D-A100), plus a stored generated `normalized_name` for sibling-scoped uniqueness and limits on text lengths |
+| Catalogue (`reference`), changed shape | `reference.merchant_categories` | `code` is the primary key (no uuid), plus `sort_order` and `is_selectable`; no `name_en`. Seeded with the 4 selectable owner codes and 6 legacy codes |
+| Merchants (`accounts`) | `accounts.merchants`, `accounts.merchant_pickup_locations` | As designed (D-A95). `category_code` is nullable so legacy or missing categories survive. One pickup point per merchant, `geography(Point,4326)` |
+| Pricing (`pricing`) | `pricing.merchant_area_prices`, `pricing.merchant_area_coverage` | As designed. Coverage and price are independent rows; orderable = coverage ∧ active price ∧ active area chain |
+
+Still deferred: `accounts.captains.work_governorate_id` (guarded: no approved rule for who sets it or what it restricts), `system.idempotency_records.target_order_id` (needs `orders.orders`). No orders, dispatch, tracking-location, commission or ledger table exists yet.
+
+Details: [`DATA_DICTIONARY.md` → Implemented R2](DATA_DICTIONARY.md#implemented-r2-cataloguemerchantspricingr2--differences-from-the-design) and [`RELATIONSHIPS_AND_CONSTRAINTS.md` → Implemented R2](RELATIONSHIPS_AND_CONSTRAINTS.md#implemented-r2-cataloguemerchantspricingr2).
 
 ## Storage tables (design)
 

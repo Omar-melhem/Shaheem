@@ -7,10 +7,10 @@ Repository-level documentation (English; UI strings stay Arabic). Start here.
 | [`project/`](project/OVERVIEW.md) | [Overview](project/OVERVIEW.md), [repository map](project/REPOSITORY_MAP.md), [status](project/STATUS.md) |
 | [`decisions/`](decisions/INDEX.md) | [Where decisions live](decisions/INDEX.md), [implementation alignment 2026-12-02](decisions/IMPLEMENTATION_ALIGNMENT.md), [open questions](decisions/OPEN_QUESTIONS.md) |
 | [`database/`](database/README.md) | Proposed PostgreSQL design: schema, dictionary, constraints, transactions, read models, evolution, text ERD, **editable ERD R3 in [`database/erd/`](database/erd/README.md)**, R2 baseline |
-| [`backend/`](backend/README.md) | What exists (R1: authentication and Admin account endpoints, local/test only), approved architecture, implemented and proposed API contracts, authorization/sessions, realtime |
+| [`backend/`](backend/README.md) | Entry point for the backend: what exists (R1 authentication and Admin account endpoints; Staging prepared, not deployed), architecture, implemented and proposed API contracts, authorization/sessions, realtime, local and Staging runbooks |
 | [`frontend/`](frontend/README.md) | [Web portals](frontend/web/README.md) and the [Captain app index](frontend/mobile/README.md) |
 | [`quality/`](quality/VERIFICATION.md) | Verification log (commands and results) |
-| [`changes/`](changes/CHANGELOG.md) | Changelog and one dated task record per task (latest: [backend folder structure](changes/2026-12-04-backend-folder-structure.md)) |
+| [`changes/`](changes/CHANGELOG.md) | Changelog and one dated task record per task (latest: [backend R2 implementation](changes/2026-12-05-backend-implementation-r2.md)) |
 
 ## Single-reference policy (D-A99)
 

@@ -3,7 +3,7 @@ using Shahm.Platform.Persistence;
 
 namespace Shahm.Platform.Audit;
 
-/// <summary>Stable audit event types and outcomes used by the authentication slice.</summary>
+/// <summary>Stable audit event types and outcomes (authentication, accounts, catalogue and pricing).</summary>
 public static class AuditTypes
 {
     public const string LoginSucceeded = "auth.login_succeeded";
@@ -18,6 +18,34 @@ public static class AuditTypes
     public const string StatusChanged = "account.status_changed";
     public const string StatusChangeRefused = "account.status_change_refused";
     public const string AdminBootstrapped = "account.admin_bootstrapped";
+    /// <summary>An Admin changed a Captain's full name or phone (no password involved).</summary>
+    public const string ProfileUpdated = "account.profile_updated";
+    /// <summary>An Admin renamed an account; the old username stays reserved.</summary>
+    public const string UsernameChanged = "account.username_changed";
+    /// <summary>An Admin changed a Captain's rating value (before/after recorded).</summary>
+    public const string CaptainRatingChanged = "captain.rating_changed";
+    /// <summary>An Admin changed a Captain's internal notes; the text is never recorded.</summary>
+    public const string CaptainNotesChanged = "captain.notes_changed";
+    /// <summary>An Admin changed a Merchant's store name, category, phone or activity.</summary>
+    public const string MerchantUpdated = "merchant.updated";
+    /// <summary>An Admin changed a Merchant's pickup area or coordinates.</summary>
+    public const string MerchantPickupUpdated = "merchant.pickup_updated";
+    /// <summary>An Admin created a governorate.</summary>
+    public const string GovernorateCreated = "catalogue.governorate_created";
+    /// <summary>An Admin changed a governorate.</summary>
+    public const string GovernorateUpdated = "catalogue.governorate_updated";
+    /// <summary>An Admin created an area or subdivision.</summary>
+    public const string AreaCreated = "catalogue.area_created";
+    /// <summary>An Admin changed an area; a notes change is recorded without the text.</summary>
+    public const string AreaUpdated = "catalogue.area_updated";
+    /// <summary>An Admin confirmed an area bundle (counts and created ids recorded).</summary>
+    public const string AreaBundleCreated = "catalogue.area_bundle_created";
+    /// <summary>An Admin set a Merchant's price for one destination.</summary>
+    public const string PriceSet = "pricing.price_set";
+    /// <summary>An Admin changed a Merchant's coverage (added and removed areas).</summary>
+    public const string CoverageChanged = "pricing.coverage_changed";
+    /// <summary>An Admin copied prices from one Merchant to another.</summary>
+    public const string PricesCopied = "pricing.prices_copied";
 
     public const string Success = "success";
     public const string Denied = "denied";

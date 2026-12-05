@@ -11,6 +11,13 @@ using Shahm.Platform.Persistence;
 
 namespace Shahm.IntegrationTests.Infrastructure;
 
+/// <summary>A completed call: status, parsed JSON body (Undefined when empty), headers and raw text.</summary>
+public sealed record ApiResult(HttpStatusCode Status, JsonElement Body, System.Net.Http.Headers.HttpResponseHeaders Headers, string Raw)
+{
+    /// <summary>The <c>code</c> of a problem body, or null.</summary>
+    public string? Code => Body.ValueKind == JsonValueKind.Object && Body.TryGetProperty("code", out var c) ? c.GetString() : null;
+}
+
 /// <summary>Credentials returned by a successful sign-in.</summary>
 public sealed record SignedIn(string AccessToken, string? RefreshToken, string? RefreshCookie, Guid UserId, JsonElement Body);
 
@@ -19,8 +26,22 @@ public static class ApiClient
 {
     public const string StrongPassword = "silver lantern harbor 7319";
 
-    public static HttpClient Client(this ShahmApiFactory factory) =>
-        factory.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = false, BaseAddress = new Uri("https://localhost") });
+    public static HttpClient Client(this ShahmApiFactory factory)
+    {
+        var client = factory.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = false, BaseAddress = new Uri("https://localhost") });
+        if (factory.TeamToken is not null) client.DefaultRequestHeaders.Add(TeamAccessHeader, factory.TeamToken);
+        return client;
+    }
+
+    /// <summary>Header name of the team access gate (Staging).</summary>
+    public const string TeamAccessHeader = "X-Shahm-Team-Access";
+
+    /// <summary>A random team token and its configured SHA-256 hex digest.</summary>
+    public static (string Token, string Digest) NewTeamToken()
+    {
+        var token = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return (token, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token))));
+    }
 
     public static string NewUsername(string prefix = "u") => prefix + Guid.NewGuid().ToString("N")[..10];
 
@@ -134,4 +155,28 @@ public static class ApiClient
         await factory.WithDbAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.PasswordHash).SingleAsync());
 
     public static UserManager<ShahmUser> Users(this IServiceScope scope) => scope.ServiceProvider.GetRequiredService<UserManager<ShahmUser>>();
+
+    /// <summary>Seeds an Admin and signs it in through the Admin portal.</summary>
+    public static async Task<SignedIn> AdminAsync(this ShahmApiFactory factory)
+    {
+        var username = NewUsername("adm");
+        await factory.SeedAccountAsync(ShahmRoles.Admin, username);
+        using var client = factory.Client();
+        return await client.LoginAsync(username, StrongPassword, ClientTypes.AdminWeb);
+    }
+
+    /// <summary>
+    /// Sends an authorized JSON request. Commands (POST/PUT/PATCH) get a fresh Idempotency-Key unless
+    /// <paramref name="key"/> is given; pass an empty string to send none.
+    /// </summary>
+    public static async Task<ApiResult> CallAsync(this ShahmApiFactory factory, HttpMethod method, string path, string accessToken, object? body = null, string? key = null)
+    {
+        var isCommand = method != HttpMethod.Get;
+        var idempotencyKey = key is null ? (isCommand ? Guid.NewGuid().ToString() : null) : key.Length == 0 ? null : key;
+        using var client = factory.Client();
+        using var response = await client.SendAsync(Authorized(method, path, accessToken, body, idempotencyKey));
+        var raw = await response.Content.ReadAsStringAsync();
+        var json = raw.Length == 0 ? default : JsonDocument.Parse(raw).RootElement.Clone();
+        return new ApiResult(response.StatusCode, json, response.Headers, raw);
+    }
 }

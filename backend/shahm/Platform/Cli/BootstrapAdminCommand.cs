@@ -41,10 +41,12 @@ public static class BootstrapAdminCommand
 
         var auth = host.Services.GetRequiredService<IOptions<AuthOptions>>().Value;
         var env = host.Services.GetRequiredService<IHostEnvironment>();
-        var localAllowed = auth.IsLocalTestProfile && (env.IsDevelopment() || env.IsEnvironment("Testing"));
-        if (!localAllowed && string.IsNullOrWhiteSpace(auth.Approvals.PasswordPolicyDecision))
+        // Same policy gate as the API: the password policy must be authorized for this environment.
+        var policyErrors = AuthOptionsValidator.PolicyErrors(auth, env);
+        if (policyErrors.Count > 0)
         {
-            Console.Error.WriteLine($"Refused: environment '{env.EnvironmentName}' has no approved password policy (D-P53). Use the Development environment with the local-test profile, or configure the approved policy.");
+            Console.Error.WriteLine($"Refused: the auth policy is not authorized for environment '{env.EnvironmentName}':");
+            foreach (var error in policyErrors) Console.Error.WriteLine("  - " + error);
             return 3;
         }
 

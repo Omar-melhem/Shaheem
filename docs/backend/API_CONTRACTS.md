@@ -1,86 +1,232 @@
 # API contracts
 
-**Implemented (R1, 2026-12-04, local/test):** the authentication and Admin account routes in the next section. **Everything after it is still a proposal.**
+- **Implemented (R1, source in `backend/shahm/`):** the authentication and Admin account routes in the next section, checked against the endpoint source and the integration tests on 2026-12-05.
+- **Implemented (R2, 2026-12-05):** Catalogue, Merchants, coverage and prices, and Captain administration; see [Implemented — R2](#implemented--catalogue-merchants-pricing-and-captain-administration-r2).
+- **Everything under [Proposed business routes](#proposed-business-routes-not-implemented) is design.** No client calls any of it.
+- **Approved API governance** (D-A54): REST `/api/v1` + OpenAPI, stable RFC 9457 codes, POST business commands for sensitive order transitions, generated Dart/TypeScript clients. No generated client exists yet.
 
 ## Implemented — authentication and Admin accounts (R1)
 
-Source of truth at runtime: the OpenAPI document at `/openapi/v1.json` (Development/Testing only). Each operation lists the exact codes it can return under its own `x-shahm-error-codes` (the full catalog is under `info.x-shahm-error-codes`). All bodies are JSON (`application/json`), at most 16 KiB. Every error is `application/problem+json` (RFC 9457) carrying `type` (`urn:shahm:problem:<code-with-hyphens>`), `title`, `status`, `code`, `traceId` and, for field errors, `errors: { field: [code] }`. Auth responses send `Cache-Control: no-store`.
+### Conventions
 
-| Route | Who | Request | Success |
-|---|---|---|---|
-| `POST /api/v1/auth/login` | anonymous (rate-limited per client IP and per username; the IP is the TCP peer unless it is a [trusted proxy](LOCAL_DEVELOPMENT.md#reverse-proxies-networktrustedproxies)) | `{username, password, clientType}`, where `clientType` is `admin_web`, `merchant_web` or `captain_mobile` and must match the account's role | `200` `{tokenType:"Bearer", accessToken, accessTokenExpiresAt, sessionExpiresAt, refreshToken?, user}`. `refreshToken` is sent only to `captain_mobile`; browsers get the cookie |
-| `POST /api/v1/auth/refresh` | anonymous (rate-limited) | Browser: cookie + `X-Shahm-Csrf: 1`, body optional. Native: `{refreshToken}` | `200`, same shape as login; the old refresh credential stops working |
-| `POST /api/v1/auth/logout` | signed in (Bearer) | Checked against the session's client type **before** anything changes. Browser session: allow-listed `Origin` + `X-Shahm-Csrf: 1` (else `403 csrf_failed`), cookie sent with `credentials: 'include'`. Native session: Bearer only, no `Origin` (else `400 invalid_request`). A rejected logout revokes nothing | `200` `{userId, changedAt}`; the session and its refresh tokens are revoked. Browser: `Set-Cookie` expires `__Host-shahm_refresh`. Native: no cookie |
-| `GET /api/v1/auth/me` | signed in | — | `200` `{userId, username, role, fullName, clientType, sessionExpiresAt}` |
-| `POST /api/v1/admin/captains` | Admin; requires `Idempotency-Key` (UUID). **Mapped only when provisioning is enabled** (`local-test` profile, or D-P45 configured) | `{username, password, fullName, phoneNumber}`. The phone must be 10 digits after normalization | `201` + `Location`: `AdminCaptainDto {userId, username, fullName, phoneNumber, isActive:true, isAvailable:false, walletBalanceFils:0, rating:null, ratedAt:null, createdAt}`. The same transaction creates the wallet and availability rows |
-| `POST /api/v1/admin/accounts/{userId}/password-reset` | Admin; `Idempotency-Key` | `{newPassword}` | `200` `{userId, changedAt, revokedSessions}`. Never returns either password |
-| `POST /api/v1/admin/accounts/{userId}/status` | Admin; `Idempotency-Key` | `{isActive, reason?}` | `200` `{userId, isActive, changed, changedAt, revokedSessions}`. Repeating the current state returns `changed:false` |
+- **OpenAPI** at runtime: `/openapi/v1.json`, served in **Development, Testing and Staging**. In Staging it sits behind the team access gate. It is not served in Production or any other environment.
+  - Each operation lists the codes its handler and endpoint filters can return under `x-shahm-error-codes`, taken from `WithProblems(…)` metadata.
+  - The full catalog, including global codes, is under `info.x-shahm-error-codes`.
+- **Bodies:** JSON (`application/json`). Login, refresh, create Captain, password reset and status accept at most **16 KiB**.
+- **Errors:** `application/problem+json` (RFC 9457) with `type` (`urn:shahm:problem:<code-with-hyphens>`), `title`, `status`, `code` and `traceId`. Field errors add `errors: { field: [code] }`.
+- **Caching:** `Cache-Control: no-store` is set explicitly on successful login, refresh, logout and `me`, and on login/refresh credential failures. The Admin command responses set no explicit cache header.
+- **CORS** applies only to the origins in `Auth:Browser:AllowedOrigins`.
+  - It allows credentials, the request headers `Content-Type`, `Authorization`, `Idempotency-Key` and `X-Shahm-Csrf`, and exposes `Retry-After`, `Idempotent-Replayed` and `Location`.
+  - `X-Shahm-Team-Access` is **not** an allowed CORS header, so a browser page cannot reach a Staging deployment (Postman-only, by design; from source, not runtime-tested).
 
-The two account routes act only on Merchant or Captain accounts. An Admin or unknown target returns `404 account_not_found`.
+### Routes
 
-**Not implemented:** `POST /api/v1/admin/merchants`. It depends on Catalogue tables (merchant categories, governorates, areas) and on pickup-point storage that do not exist yet. It stays unmapped (404) until that slice is built.
+| Route | Who | Request | Success | Route-level error codes (OpenAPI `x-shahm-error-codes`) |
+|---|---|---|---|---|
+| `POST /api/v1/auth/login` | Anonymous. Rate-limited per client IP (fixed window) and per username (`LoginThrottle`) | `{username, password, clientType}`, `clientType` ∈ `admin_web`, `merchant_web`, `captain_mobile`. **Browser types** need an allow-listed `Origin` (no CSRF header at login). **`captain_mobile`** must not send `Origin` | `200 {tokenType:"Bearer", accessToken, accessTokenExpiresAt, sessionExpiresAt, refreshToken?, user}`. `refreshToken` only for `captain_mobile`; browsers get the `__Host-shahm_refresh` cookie | `invalid_request`, `validation_failed`, `invalid_credentials`, `csrf_failed`, `payload_too_large`, `unsupported_media_type`, `rate_limited`, `service_unavailable` |
+| `POST /api/v1/auth/refresh` | Anonymous (refresh credential). Rate-limited per IP | **Browser:** cookie + allow-listed `Origin` + `X-Shahm-Csrf: 1`, no body. **Native:** `{refreshToken}`, no `Origin`. Cookie **and** body → `400 invalid_request` | `200`, same shape as login. The presented credential is used up | `invalid_request`, `invalid_refresh_token`, `csrf_failed`, `payload_too_large`, `unsupported_media_type`, `rate_limited`, `service_unavailable` |
+| `POST /api/v1/auth/logout` | Signed in (Bearer) | Checked against the session's **stored** client type before anything changes. **Browser session:** allow-listed `Origin` + `X-Shahm-Csrf: 1`, cookie sent with `credentials: 'include'`. **Native:** Bearer only, no `Origin`. A rejected logout revokes nothing | `200 {userId, changedAt}`. The session and its refresh family are revoked. Browser: `Set-Cookie` expires the cookie | `invalid_request`, `authentication_required`, `invalid_session`, `csrf_failed`, `service_unavailable` |
+| `GET /api/v1/auth/me` | Signed in | — | `200 {userId, username, role, fullName, clientType, sessionExpiresAt}` | `authentication_required`, `invalid_session`, `service_unavailable` |
+| `POST /api/v1/admin/captains` | Admin; `Idempotency-Key` (UUID). **Registered only when provisioning is enabled** (see below); otherwise not mapped (since R2 the path answers `405`, because `GET /api/v1/admin/captains` exists) | `{username, password, fullName, phoneNumber}`. Phone: 10 digits after normalization. Full name 1–100 characters | `201` + `Location: /api/v1/admin/captains/{userId}`: `AdminCaptainDto {userId, username, fullName, phoneNumber, isActive:true, isAvailable:false, walletBalanceFils:0, rating:null, ratedAt:null, createdAt}`. The same transaction creates the wallet and availability rows. The `Location` target `GET …/captains/{id}` is implemented since R2 (`AdminCaptainDetailDto`; no credentials) | `invalid_request`, `validation_failed`, `invalid_idempotency_key`, `authentication_required`, `invalid_session`, `forbidden`, `username_unavailable`, `idempotency_conflict`, `concurrent_update`, `payload_too_large`, `unsupported_media_type`, `password_policy_violation`, `service_unavailable` |
+| `POST /api/v1/admin/accounts/{userId}/password-reset` | Admin; `Idempotency-Key` | `{newPassword}` | `200 {userId, changedAt, revokedSessions}`. Never returns either password | as create, minus `username_unavailable`, plus `account_not_found` |
+| `POST /api/v1/admin/accounts/{userId}/status` | Admin; `Idempotency-Key` | `{isActive, reason?}` (reason ≤ 200 characters) | `200 {userId, isActive, changed, changedAt, revokedSessions}`. Repeating the current state returns `changed:false` | as create, minus `username_unavailable` and `password_policy_violation`, plus `account_not_found`, `account_has_active_delivery` |
 
-**Idempotency** (Admin commands): the key is scoped per actor and command. A repeat with the same key and the same body returns the stored status, body and `Location` with `Idempotent-Replayed: true`. The same key with a different body returns `409 idempotency_conflict`. A missing or non-UUID key returns `400 invalid_idempotency_key`. Passwords are not stored in the record: requests are fingerprinted with HMAC-SHA256 under a separate key.
+**When `POST /api/v1/admin/captains` is registered** (`AuthOptions.AccountProvisioningEnabled`):
+
+| Profile | Registered when |
+|---|---|
+| `local-test` (Development or Testing) | Always |
+| `staging` (environment `Staging`) | `Auth:Approvals:StagingProvisioningAuthorization` is non-empty |
+| Any other profile | `Auth:Approvals:UsernameReservationDecision` is non-empty (D-P45 decided). Nothing configures this today |
+
+Profiles: [`AUTHORIZATION_AND_SESSIONS.md`](AUTHORIZATION_AND_SESSIONS.md#4-policy-profiles-verified-in-source).
+
+**Target and scope rules:**
+- The two account routes act only on Merchant or Captain accounts. An Admin target or an unknown ID returns `404 account_not_found`.
+- Since R2 they act on Merchant accounts too (`userId` of the Merchant's login).
+
+`POST /api/v1/admin/merchants` is implemented in R2 (below), under its own registration rule.
+
+### Idempotency (Admin commands; D-A56)
+
+- The key is scoped per actor and command.
+  - **Same key + same body:** returns the stored status, body and `Location` with `Idempotent-Replayed: true`.
+  - **Same key + different body:** `409 idempotency_conflict`.
+  - **Same key while the first request is still processing:** `409 concurrent_update`.
+  - **Missing or non-UUID key:** `400 invalid_idempotency_key`.
+- Passwords are never stored in the record. Requests are fingerprinted with HMAC-SHA256 under `Auth:IdempotencyFingerprintKey`, which differs from the JWT key.
+- Login and refresh are never replayed from storage.
 
 ### Error-code matrix
 
-| Status | `code` | When |
+| Status | `code` | Raised by | When |
+|---|---|---|---|
+| 400 | `invalid_request` | Route | Malformed JSON or wrong JSON types; missing body; an `Origin` sent by a native client (login, refresh with a body, logout); cookie and body both sent to refresh |
+| 400 | `validation_failed` | Route | Field codes. **Login:** `username_required`, `username_length`, `username_characters`, `password_required`, `password_too_long` (over the configured maximum), `client_type_invalid`. **Create Captain:** the username codes, `password_required`, `full_name_required`, `full_name_too_long`, `phone_invalid`. **Reset/status:** `user_id_invalid` (an unparseable `{userId}`), `password_required` (`newPassword`), `is_active_required`, `reason_too_long` |
+| 400 | `invalid_idempotency_key` | Route | Missing or non-UUID `Idempotency-Key` |
+| 401 | `invalid_credentials` | Route | Any failed sign-in: unknown, wrong password, locked, inactive, wrong portal. One uniform body |
+| 401 | `authentication_required` | Authentication | No bearer token on a protected route |
+| 401 | `invalid_session` | Authentication | Token expired or invalid, or the session/user is revoked or inactive |
+| 401 | `invalid_refresh_token` | Route | Missing, unknown, expired, revoked or reused refresh credential |
+| 403 | `forbidden` | Authorization | Signed in without the required role |
+| 403 | `csrf_failed` | Route | Browser login without an allowed `Origin`; browser refresh/logout without an allowed `Origin` **and** `X-Shahm-Csrf: 1` |
+| 403 | `team_access_denied` | **Global middleware** | See [below](#403-team_access_denied) |
+| 404 | `account_not_found` | Route | Target is not a Merchant/Captain account |
+| 404 | `not_found` | Global (status pages) / route | Unknown or unmapped route. Since R2 also an unknown resource id on an R2 route (merchant, governorate, area, Captain) |
+| 405 | `method_not_allowed` | Global | Wrong HTTP method. Also `POST /admin/captains` or `POST /admin/merchants` when creation is not registered, because the path exists for `GET` |
+| 409 | `username_unavailable` | Route / constraint | Username taken or reserved (field `username`). D-P45 mechanism |
+| 409 | `idempotency_conflict` | Route | Same key, different request |
+| 409 | `account_has_active_delivery` | Route | Suspending a Captain with an active delivery (D-P54 keeps this refusal). The Orders port reports "none" until orders exist |
+| 409 | `concurrent_update` | Route / constraint | A lost race, serialization failure, deadlock or in-flight idempotent request; retry |
+| 413 | `payload_too_large` | Route / global | Body over 16 KiB |
+| 415 | `unsupported_media_type` | Route / global | Body not `application/json` |
+| 422 | `password_policy_violation` | Route | Create/reset only. Field codes: `password_too_short`, `password_too_long`, `password_too_common`, `password_contains_username` |
+| 429 | `rate_limited` | Route / rate limiter | Login (per IP and per username) and refresh (per IP); with `Retry-After` |
+| 500 | `internal_error` | Global | Unexpected; no details |
+| 503 | `service_unavailable` | Route / authentication / global | Database unavailable, including during the per-request session check |
+
+Client recovery for each code is in [`AUTHORIZATION_AND_SESSIONS.md`](AUTHORIZATION_AND_SESSIONS.md#7-recovery-rules-for-clients).
+
+### `403 team_access_denied`
+
+| | Documented contract | Current effect (source, tests) |
 |---|---|---|
-| 400 | `invalid_request` | Malformed JSON, wrong JSON types, an `Origin` header sent by a native client, an unparseable route id |
-| 400 | `validation_failed` | Field codes: `username_required`, `username_length`, `username_characters`, `password_required`, `client_type_invalid`, `full_name_required`, `full_name_too_long`, `phone_invalid`, `is_active_required`, … |
-| 400 | `invalid_idempotency_key` | Missing or non-UUID `Idempotency-Key` |
-| 401 | `invalid_credentials` | Any failed sign-in (one uniform body) |
-| 401 | `authentication_required` | No bearer token |
-| 401 | `invalid_session` | Token expired, signature invalid, or session/user revoked or inactive |
-| 401 | `invalid_refresh_token` | Unknown, expired, revoked or reused refresh credential |
-| 403 | `forbidden` | Signed in without the required role |
-| 403 | `csrf_failed` | A browser client without an allowed `Origin` or the `X-Shahm-Csrf` header |
-| 404 | `account_not_found` / `not_found` | Target is not a Merchant/Captain / unknown route |
-| 405 | `method_not_allowed` | Wrong HTTP method |
-| 409 | `username_unavailable` | Name is taken or reserved (D-P45) |
-| 409 | `idempotency_conflict` | Same key, different request |
-| 409 | `account_has_active_delivery` | Suspending a Captain with an active delivery |
-| 409 | `concurrent_update` | A lost race; retry |
-| 413 | `payload_too_large` | Body over 16 KiB |
-| 415 | `unsupported_media_type` | Body not sent as `application/json` |
-| 422 | `password_policy_violation` | Field codes: `password_too_short`, `password_too_long`, `password_too_common`, `password_contains_username` |
-| 429 | `rate_limited` | With `Retry-After` |
-| 500 | `internal_error` | Unexpected; no details |
-| 503 | `service_unavailable` | Database unavailable (also during the per-request session check) |
+| Where | Shared Staging only, or wherever `TeamAccess:Enabled` is true | Active in environment `Staging` (mandatory: startup fails without at least one valid digest) or when `TeamAccess:Enabled=true`. Inactive in Development and Testing by default |
+| What | Missing or invalid `X-Shahm-Team-Access` token | The middleware runs **before** routing, CORS, rate limiting and authentication. It covers every path except `/health/live` and `/health/ready`: login, refresh, all API routes, `/openapi/v1.json`, and unknown paths |
+| Response | `403` Problem Details, code `team_access_denied` | As documented. The header is removed from the request after the check. A browser CORS preflight would also get 403 |
+| OpenAPI | — | Listed in the document-level catalog, not in per-operation `x-shahm-error-codes` (it is global) |
+| Client handling | Not a session failure: do not refresh or sign out; fix the team token | No client implements it yet. Neither client calls the API |
 
-Client recovery for each code: [`AUTHORIZATION_AND_SESSIONS.md`](AUTHORIZATION_AND_SESSIONS.md#recovery-rules-for-clients).
+Tests: `TeamAccessTests` (no/wrong/empty token on each route class, health open, session and role still enforced, rotation, OpenAPI, no token in logs). Evidence: [`../quality/VERIFICATION.md`](../quality/VERIFICATION.md) (2026-12-05).
 
-## Proposed business commands (not implemented)
+## Implemented — Catalogue, Merchants, pricing and Captain administration (R2)
 
-Paths and names below are proposals for review, written so the clients can be wired once an OpenAPI document exists. No client code calls them today. All commands require `Idempotency-Key` (UUID) and return Problem Details (`type`, `title`, `status`, stable `code`) on failure. The actor always comes from the session.
+Source: `backend/shahm/Modules/{Catalogue,Accounts,Pricing}`; task record [`../changes/2026-12-05-backend-implementation-r2.md`](../changes/2026-12-05-backend-implementation-r2.md). Conventions are those of R1 (Problem Details, OpenAPI `x-shahm-error-codes`, 16 KiB bodies unless stated). **Every command** (POST/PATCH/PUT below) needs a UUID `Idempotency-Key` and follows the [idempotency rules](#idempotency-admin-commands-d-a56): same key + same body replays with `Idempotent-Replayed: true`, different body → `409 idempotency_conflict`. Ids in the path that are not UUIDs → `400 validation_failed` with `{field}_invalid` (for example `merchant_id_invalid`). Unknown ids → `404 not_found`. Collections are returned whole (no paging yet). Write commands append an `audit_events` row; notes text is never audited (only "notes changed").
 
-| Command | Proposed path | Actor | Success | Stable error codes (proposed) |
-|---|---|---|---|---|
-| Accept offer | `POST /api/v1/captain/offers/{offerId}/accept` | Captain | `200` active order | `offer_unavailable`, `not_eligible`, `already_assigned` |
-| Arrive at pickup | `POST /api/v1/captain/orders/{orderId}/arrival` | Captain (live assignment) | `200` order with `pickupArrivedAt` (same value on repeat) | `not_assigned`, `order_cancelled`, `invalid_stage` |
-| Confirm pickup | `POST /api/v1/captain/orders/{orderId}/pickup` | Captain | `200` order `picked_up` | `arrival_required`, `invalid_stage` |
-| Start delivery | `POST /api/v1/captain/orders/{orderId}/start-delivery` | Captain | `200` order `on_the_way` | `invalid_stage` |
-| Complete delivery | `POST /api/v1/captain/orders/{orderId}/complete` | Captain | `200` receipt `{orderId, deliveredAt}` | `invalid_stage` |
-| Order outcome lookup | `GET /api/v1/captain/orders/{orderId}/outcome` | Captain (own) | `active` / `delivered` / `cancelled` / `reassigned` / `unresolved` | — |
-| Start scheduled commitment | `POST /api/v1/captain/commitments/{commitmentId}/start` | Captain (own) | `200` active order `heading_to_pickup` | `busy`, `commitment_not_current` |
-| Merchant cancel | `POST /api/v1/merchant/orders/{orderId}/cancel` | Merchant (own branch) | `200` | `captain_arrived`, `order_final`, `not_found` (also for other branches) |
-| Admin cancel | `POST /api/v1/admin/orders/{orderId}/cancel` | Admin | `200` | `order_final`, `delivered_settlement_undecided` |
-| Confirm scheduled commitment | `POST /api/v1/admin/orders/{orderId}/commitment` | Admin | `200` | `not_scheduled`, `captain_inactive` |
-| Recharge wallet | `POST /api/v1/admin/captains/{captainId}/recharges` | Admin | `201` recharge + new balance | `amount_invalid`, `balance_ceiling_exceeded`, `idempotency_payload_mismatch` |
-| Set Captain rating | `PUT /api/v1/admin/captains/{captainId}/rating` | Admin | `200` | `rating_out_of_range` |
-| Copy merchant pricing | `POST /api/v1/admin/merchants/{targetId}/pricing/copy` | Admin | `200` changed rows | `same_merchant`, `preview_stale` |
+### Routes
 
-There is **no** Captain decline/reject/cancel command and **no** pickup PIN endpoint (D-A89, D-A91).
+| Route | Who | Request | Success |
+|---|---|---|---|
+| `GET /api/v1/admin/governorates` · `GET …/{governorateId}` | Admin | — | `GovernorateDto {governorateId, nameAr, nameEn?, isActive, areaCount, createdAt, updatedAt}` |
+| `POST /api/v1/admin/governorates` | Admin | `{nameAr, nameEn?, isActive?}` (default `true`) | `201` + `Location: /api/v1/admin/governorates/{id}` |
+| `PATCH /api/v1/admin/governorates/{governorateId}` | Admin | Full editable set `{nameAr, nameEn?, isActive}`; `isActive` required | `200 GovernorateDto` |
+| `GET /api/v1/admin/areas?governorateId=` · `GET …/{areaId}` | Admin | — | `AdminAreaDto {areaId, governorateId, parentAreaId?, nameAr, nameEn?, isActive, aliases[], adminNotes?, subdivisionCount, createdAt, updatedAt}` |
+| `POST /api/v1/admin/areas` | Admin | `{governorateId, parentAreaId?, nameAr, nameEn?, aliases?, adminNotes?, isActive?}` (default `true`). `parentAreaId` null = top-level area; otherwise a subdivision of a top-level area in the same governorate | `201` + `Location: /api/v1/admin/areas/{id}` |
+| `PATCH /api/v1/admin/areas/{areaId}` | Admin | Full editable set `{nameAr, nameEn?, aliases?, adminNotes?, isActive}`; `isActive` required. Governorate and parent cannot change | `200 AdminAreaDto` |
+| `POST /api/v1/admin/areas/bundles/preview` | Admin; no key, no write | `{governorateId, areas:[{nameAr, aliases?, adminNotes?, subdivisions?:[{nameAr}]}]}`, ≤ 500 entries, body ≤ 128 KiB | `200 AreaBundlePlan {governorateId, governorateName, isValid, counts, areas[] (status new/existing/error, existingAreaId?, detailsIgnored, errors, subdivisions[]), errors{path:[codes]}, catalogueVersion}` |
+| `POST /api/v1/admin/areas/bundles` | Admin | Same draft + `catalogueVersion` from the preview | `201 AreaBundleReceipt {governorateId, counts, createdAreaIds}` + `Location: /api/v1/admin/areas?governorateId=…`. All or nothing; existing areas are reused, never modified (their aliases/notes in the draft are reported as `detailsIgnored`); no coverage or prices |
+| `GET /api/v1/admin/merchant-categories` | Admin | — | `MerchantCategoryDto[] {code, nameAr, sortOrder, isSelectable}`, in `sortOrder` |
+| `GET /api/v1/admin/merchants` · `GET …/{merchantId}` | Admin | — | `AdminMerchantDto {merchantId, userId, username, storeName, categoryCode?, categorySelectable, storePhoneNumber, merchantActive, loginActive, pickup?, createdAt, updatedAt}`; `pickup = {areaId, governorateId, latitude, longitude, isActive, updatedAt}` |
+| `POST /api/v1/admin/merchants` | Admin. **Registered only when Merchant provisioning is enabled** (below) | `{storeName, categoryCode, phoneNumber, username, password, pickup:{areaId, latitude, longitude}}` | `201 AdminMerchantDto` + `Location: /api/v1/admin/merchants/{id}`. One transaction: login (role Merchant, username reservation), merchant row, pickup point |
+| `PATCH /api/v1/admin/merchants/{merchantId}` | Admin | `{storeName, categoryCode, phoneNumber, isActive}`. An unchanged legacy or null category is kept; a new value must be selectable | `200 AdminMerchantDto`. `merchantActive` is separate from the login's `isActive` (use the R1 status route for the login) |
+| `PATCH /api/v1/admin/merchants/{merchantId}/pickup` | Admin | `{areaId, latitude, longitude}` | `200 AdminMerchantDto` |
+| `GET /api/v1/admin/merchants/{merchantId}/pricing` | Admin | — | `MerchantPricingView {merchantId, counters{destinations, activeDestinations, covered, priced, orderable}, rows[{areaId, governorateId, parentAreaId?, label, areaActive, covered, deliveryFeeFils?, priceActive?, orderable}]}` |
+| `PUT /api/v1/admin/merchants/{merchantId}/pricing/{areaId}` | Admin | `{deliveryFeeFils, isActive?}` (default `true`): > 0, multiple of 500 fils | `200 PricingRowDto`. Never changes coverage |
+| `PUT /api/v1/admin/merchants/{merchantId}/coverage` | Admin; body ≤ 64 KiB | `{action, areaIds?}`: `enable`/`disable` with ids (≤ 2000), `enable_all_active` / `disable_all` without ids | `200 CoverageReceipt {merchantId, added, removed, coveredCount}`. Never changes prices. `enable_all_active` is computed on the server from active area chains |
+| `POST /api/v1/admin/merchants/{merchantId}/pricing/copy/preview` | Admin; no key, no write | `{sourceMerchantId}` | `200 PricingCopyPlan {sourceMerchantId, targetMerchantId, new, updated, unchanged, rows[{areaId, label, sourceFeeFils, sourceActive, targetFeeFils?, targetActive?, change: new/update/same}], planVersion}` |
+| `POST /api/v1/admin/merchants/{merchantId}/pricing/copy` | Admin | `{sourceMerchantId, planVersion}` | `200 PricingCopyReceipt {…, new, updated, unchanged}`. Upserts the target's prices only; coverage untouched; nothing deleted |
+| `GET /api/v1/admin/captains` | Admin | — | `AdminCaptainDto[]` (as R1 create; no notes) |
+| `GET /api/v1/admin/captains/{captainId}` | Admin | — | `AdminCaptainDetailDto {…AdminCaptainDto, ratedByUserId?, adminNotes?, updatedAt}`. Never a password or hash |
+| `PATCH /api/v1/admin/captains/{captainId}` | Admin | `{username, fullName, phoneNumber}`; **no password field** (reset stays the separate R1 route) | `200 AdminCaptainDetailDto`. A rename keeps the old username reservation and reserves the new one in the same transaction |
+| `PUT /api/v1/admin/captains/{captainId}/rating` | Admin | `{rating?, adminNotes?}`: rating 0–5 with at most 2 decimals, `null` clears; 0 is a real rating; notes ≤ 2000 | `200 AdminCaptainDetailDto`. `ratedAt`/`ratedByUserId` change only when the value changes; a notes-only edit leaves them |
+| `GET /api/v1/merchant/account` | Merchant (own) | — | `MerchantAccountDto {merchantId, username, storeName, categoryCode?, storePhoneNumber, merchantActive, pickup?}`. No user id, no Admin data |
+| `GET /api/v1/merchant/destinations` | Merchant (own) | — | `MerchantDestinations {orderingAvailable, blockers[], destinations[{areaId, label, deliveryFeeFils}]}`. Blockers: `merchant_inactive`, `pickup_missing`, `pickup_inactive`, `no_orderable_destination`. A destination needs an active area chain, coverage and an active price. Labels look like `خلدا › الحي الشرقي` |
+| `GET /api/v1/captain/profile` | Captain (own) | — | `CaptainProfileDto {userId, username, fullName, phoneNumber, isActive, isAvailable, walletBalanceFils, rating?, ratedAt?}`. No notes and no rating Admin |
 
-## Role-separated read DTOs (privacy is enforced by the DTO, not by hiding columns in a UI)
+Own-resource reads resolve the merchant or Captain from the session user, never from a client-supplied id. A signed-in user of another role gets `403 forbidden`.
+
+**When `POST /api/v1/admin/merchants` is registered** (`AuthOptions.MerchantProvisioningEnabled`): in `local-test` always; under any non-Staging profile when `Auth:Approvals:UsernameReservationDecision` is set (D-P45); **never under the `staging` profile**, because the Staging provisioning authorization covers synthetic Captain accounts only. When not registered, the path answers `405` and OpenAPI lists no `post`.
+
+### R2 error codes
+
+New Problem codes: **`409 area_name_conflict`** (a name or alias clashes with a sibling; field codes `name_exists`, `name_matches_alias`, `alias_conflict`, `alias_repeated`; also raised when the database's `uq_areas_scoped_normalized_name` catches a race) and **`409 preview_outdated`** (bundle `catalogueVersion` or copy `planVersion` no longer matches; preview again). Existing codes reused: `validation_failed`, `not_found`, `forbidden`, `idempotency_conflict`, `concurrent_update`, `username_unavailable`, `password_policy_violation`, `payload_too_large`, `unsupported_media_type`, `service_unavailable`.
+
+| Route group | `validation_failed` field codes |
+|---|---|
+| Governorates | `name_required`, `name_too_long` (100), `is_active_required` (PATCH) |
+| Areas | `governorate_required`, `governorate_not_found`, `parent_not_found`, `parent_is_subdivision`, `name_required`, `name_too_long`, `aliases_too_many` (20), `alias_too_long`, `notes_too_long` (1000), `is_active_required` (PATCH) |
+| Area bundle | `governorate_required`, `governorate_not_found`, `areas_required`, `bundle_too_large` (500), `entry_required`, `name_required`, `name_too_long`, `repeated_in_bundle`, `ambiguous_match`, `alias_only_match`, `alias_conflict`, `alias_repeated`, `notes_too_long`, `catalogue_version_required`; keyed by path such as `areas[0].subdivisions[1].nameAr`. Commit of an invalid plan → `400 validation_failed` with the plan's errors |
+| Merchants | `store_name_required`, `store_name_too_long` (100), `category_required`, `category_unknown`, `category_not_selectable`, `phone_invalid`, `is_active_required`, `pickup_required`, `area_required`, `area_not_found`, `area_inactive` (area, its parent and governorate must be active), `coordinates_required`, `coordinates_invalid`, `coordinates_out_of_range`, `coordinates_null_island`; create also the R1 username and password codes |
+| Prices | `delivery_fee_required`, `delivery_fee_not_positive`, `delivery_fee_step` (500 fils) |
+| Coverage | `action_invalid`, `area_ids_required`, `area_ids_not_allowed`, `area_ids_too_many` (2000), `area_not_found` |
+| Price copy | `source_required`, `source_same_as_target`, `plan_version_required` |
+| Captains | R1 username codes, `full_name_required`, `full_name_too_long`, `phone_invalid`, `rating_out_of_range`, `rating_precision`, `notes_too_long` (2000) |
+
+Constraint races map to stable codes: a unique or single-level violation from a concurrent write → `409 concurrent_update`; a sibling-name race → `409 area_name_conflict`.
+
+## Proposed business routes (not implemented)
+
+**Sources:**
+- The full proposed surface (80 REST operations, the SignalR hub, explicitly absent endpoints) is the R4.1 [API catalog](../../backend/shahm/docs/reference/API_CATALOG.md) (design, 2026-12-03).
+- This section keeps the earlier command table from this repository. It **does not choose** between the two where they differ: the [differences](#differences-from-the-r41-catalog) are listed below and get resolved when each route's OpenAPI operation is written.
+
+**Common rules (proposed):**
+- Commands require `Idempotency-Key` (UUID).
+- The actor always comes from the session.
+- Failures are Problem Details with a stable `code`.
+- A foreign resource answers 404.
+
+### Commands
+
+| Command | Proposed path | Actor | Success | Error codes proposed here | Rule |
+|---|---|---|---|---|---|
+| Accept offer | `POST /api/v1/captain/offers/{offerId}/accept` | Captain | `200` active order | `offer_unavailable`, `not_eligible`, `already_assigned` | D-A93 first valid atomic acceptance |
+| Arrive at pickup | `POST /api/v1/captain/orders/{orderId}/arrival` | Captain (live assignment) | `200` with `pickupArrivedAt` (same value on repeat) | `not_assigned`, `order_cancelled`, `invalid_stage` | D-A90 |
+| Confirm pickup | `POST /api/v1/captain/orders/{orderId}/pickup` | Captain | `200` `picked_up` | `arrival_required`, `invalid_stage` | D-A90 |
+| Start delivery | `POST /api/v1/captain/orders/{orderId}/start-delivery` | Captain | `200` `on_the_way` | `invalid_stage` | D-A90 (kept separate) |
+| Complete delivery | `POST /api/v1/captain/orders/{orderId}/complete` | Captain | `200 {orderId, deliveredAt}` | `invalid_stage` | D-A84 single debit; C4 open |
+| Start scheduled commitment | `POST /api/v1/captain/commitments/{commitmentId}/start` | Captain (own) | `200` `heading_to_pickup` | `busy`, `commitment_not_current` | D-A92 |
+| Merchant cancel | `POST /api/v1/merchant/orders/{orderId}/cancel` | Merchant (own branch) | `200` | `captain_arrived`, `order_final`, `not_found` (also other branches) | D-A91 |
+| Admin cancel | `POST /api/v1/admin/orders/{orderId}/cancel` | Admin | `200` | `order_final`, `delivered_settlement_undecided` | D-A91; delivered case D-P48 |
+| Confirm scheduled commitment | `POST /api/v1/admin/orders/{orderId}/commitment` | Admin | `200` | `not_scheduled`, `captain_inactive` | D-A92 |
+| Recharge wallet | `POST /api/v1/admin/captains/{captainId}/recharges` | Admin | `201` recharge + new balance | `amount_invalid`, `balance_ceiling_exceeded`, `idempotency_payload_mismatch` | D-A84 resulting balance ≤ 5,000 fils |
+| Set Captain rating | `PUT /api/v1/admin/captains/{captainId}/rating` | Admin | `200` | `rating_out_of_range` | D-A86, D-A101 |
+| Copy merchant pricing | `POST /api/v1/admin/merchants/{targetId}/pricing/copy` | Admin | `200` changed rows | `same_merchant`, `preview_stale` | D-A95 |
+
+### Reads, lookups and previews (proposed; no `Idempotency-Key`, no writes)
+
+| Kind | Examples (catalog paths) | Note |
+|---|---|---|
+| Lookups | `GET /captain/orders/active`, `GET /captain/orders/{orderId}/outcome` (`active` / `delivered` / `cancelled` / `reassigned` / `unresolved`), `GET /captain/orders/history`, `GET /captain/wallet`, `GET /captain/statistics`, `GET /captain/rating`, `GET /merchant/orders`, `GET /merchant/orders/{orderId}/tracking`, `GET /admin/tracking` | Active-order recovery (D-A73), own history (D-A83), wallet/statistics (D-A84), rating (D-A86), tracking privacy (D-A96) |
+| Previews | `POST /admin/areas/bundles/preview`, `POST /admin/merchants/{targetId}/pricing/copy/preview` | **POST but read-only**: the body is a draft. The commit is a separate idempotent command that re-validates (D-A100, D-A95) |
+
+There is **no** Captain decline/reject/cancel command and **no** pickup PIN endpoint (D-A89, D-A91). Also absent by design: public sign-up, hard-delete execution, automated recharge, WhatsApp automation, a customer API ([catalog → absent endpoints](../../backend/shahm/docs/reference/API_CATALOG.md#explicitly-absent-endpoints)).
+
+### Business areas listed only in the catalog
+
+| Area | Catalog routes (proposed) | Rules |
+|---|---|---|
+| Merchant accounts and pickup | `GET/POST/PATCH /admin/merchants…`, `PATCH /admin/merchants/{merchantId}/pickup`, `GET /merchant/account` | D-A94 (independent branch accounts, valid pickup ≠ (0,0)) |
+| Captain profile | `GET /admin/captains`, `GET /admin/captains/{id}`, `PATCH /admin/captains/{captainId}` (name, phone, username; never password), `GET /captain/profile` | D-A101 |
+| Catalogue | governorates, merchant categories, areas, area bundles | D-A94, D-A100 |
+| Pricing and coverage | `GET …/pricing`, `PUT …/pricing/{areaId}`, `PUT …/coverage`, `GET /merchant/destinations` | D-A95 |
+| Orders | `POST /merchant/orders` (C6 `expectedFeeFils` open), Admin order lists | D-A88, D-A95 |
+| Dispatch | private offer, release queued order, queue, settings, broadcast | D-A93; values D-P46 |
+| Tracking | `PUT /captain/location` (no idempotency key; late or duplicate samples are ignored), `PUT/GET /captain/availability`, `GET …/pickup-route` | D-A57, D-A96; E8/C7 open |
+| Finance | recharges list, wallet entries, commission get/set | D-A84; D-P38, D-P41, D-P47 |
+| Identity extras | `PUT /captain/push-registration`, `POST/GET /captain/account/deletion-request` | D-A72, D-A78; D-P39 |
+| Operations | audit, alerts, dashboard | D-P52 (alert detail open) |
+
+### Differences from the R4.1 catalog
+
+| Topic | This file | R4.1 catalog | Status |
+|---|---|---|---|
+| Idempotency mismatch code | Implemented R1: `idempotency_conflict`. Recharge row above: `idempotency_payload_mismatch` | `idempotency_payload_mismatch` | Conflict. R1 is the implemented contract; align the proposed names before the next slice's OpenAPI |
+| Per-route error codes | Proposed per command (e.g. `offer_unavailable`, `captain_arrived`) | Typical statuses only, plus `plan_changed` and `not_orderable`/`fee_changed` (C6 candidates) | Not frozen; set per operation in OpenAPI |
+| Pricing copy | Commit only, `preview_stale` | Separate `…/copy/preview` read + commit; `plan_changed` | The catalog shape is more complete; codes differ |
+| Captain command responses | "order" / receipt | `CaptainActiveOrderDto`; complete → `DeliveryReceipt` | Compatible; DTO names from the catalog |
+| Rating response | `200` | `AdminCaptainDto` | Compatible |
+| Admin cancel scope | Any stage except delivered (D-P48) | "Across non-final stages", delivered blocked pending D-P48 | Same effect; the register (D-A91) says "across stages" |
+
+## Role-separated read DTOs (proposed; privacy is enforced by the DTO, not by hiding columns in a UI)
 
 | DTO | Includes | Never includes |
 |---|---|---|
 | `AdminOrderDto` | Everything operational, full Captain identity, arrival time, cancel actor, assignment history | Password data, tokens |
-| `MerchantOrderDto` | Own-branch order data, statuses, Captain **first name**, `canCancel` | Captain phone, full name, user/session ids, wallet, rating; any location after `picked_up` |
-| `MerchantTrackingDto` | Location fields only while `accepted`/`heading_to_pickup` with a live assignment | Location for unstarted commitments or after pickup |
+| `MerchantOrderDto` | Own-branch order data, statuses, Captain **first name**, `canCancel` | Captain phone, full name, user/session IDs, wallet, rating; any location |
+| `MerchantTrackingDto` | Location only during the authorized pickup leg (`accepted`/`heading_to_pickup`, including waiting after arrival before pickup) | Location for unstarted commitments, after pickup, after reassignment, cancellation, completion or revoked access |
 | `CaptainActiveOrderDto` | Stage, `pickupArrivedAt`, merchant + pickup point, area, optional customer name/phone/notes, full fee | Other Captains' data |
-| `CaptainWalletDto` / `CaptainStatisticsDto` | Balance; debits in the 7-day window; lifetime `deliveredCount`, net `earningsFils` (nullable) | Recharge history (Admin-only) |
-| `CaptainRatingDto` | `ratingValue` (0–5, nullable), `ratedAt` | Admin notes, Admin identity |
+| `CaptainWalletDto` / `CaptainStatisticsDto` | Balance; debits in the 7-day window; lifetime `deliveredCount`, net `earningsFils` (null when a snapshot is missing) | Recharge history (Admin-only) |
+| `CaptainRatingDto` | `ratingValue` (0–5, null = unrated; 0 is a real value), `ratedAt` | Admin notes, Admin identity |
 
 Events (SignalR/push) are separate from read DTOs and carry identifiers only ([`REALTIME_AND_BACKGROUND_JOBS.md`](REALTIME_AND_BACKGROUND_JOBS.md)).

@@ -28,6 +28,12 @@ public class ShahmApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Service replacements (test doubles for module ports).</summary>
     public Action<IServiceCollection>? TestServices { get; init; }
 
+    /// <summary>Host environment name; <c>Testing</c> by default (Staging-host tests override it).</summary>
+    public string EnvironmentName { get; init; } = "Testing";
+
+    /// <summary>Team token added to every request from <c>Client()</c> when the gate is enabled.</summary>
+    public string? TeamToken { get; init; }
+
     /// <summary>False to point the host at a database that is never created (outage tests).</summary>
     public bool CreateDatabase { get; init; } = true;
 
@@ -71,7 +77,7 @@ public class ShahmApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Testing");
+        builder.UseEnvironment(EnvironmentName);
         // Match Development's container checks so captive dependencies fail the suite, not the first local run.
         builder.UseDefaultServiceProvider(o => { o.ValidateScopes = true; o.ValidateOnBuild = true; });
         // UseSetting values are visible while Program registers services (minimal hosting).
@@ -84,6 +90,7 @@ public class ShahmApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 ["Auth:Jwt:Audience"] = "shahm-clients",
                 ["Auth:Jwt:SigningKey"] = SigningKey,
                 ["Auth:IdempotencyFingerprintKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+                ["Auth:Session:Mode"] = "fixed",
                 ["Auth:Session:LifetimeDays"] = "30",
                 ["Auth:Password:MinCodePoints"] = "15",
                 ["Auth:Password:MaxCodePoints"] = "128",

@@ -1,27 +1,65 @@
-# Local development runbook (backend R1)
+# Local development runbook (backend R1 + R2)
 
-Everything here is local and disposable. Production deployment, production migration and production secrets need separate instructions.
+- Everything here is local and disposable. Production deployment, production migration and production secrets need separate instructions.
+- Checked against `backend/scripts/local-postgres.sh`, `backend/shahm/Properties/launchSettings.json`, `appsettings.Development.json` and the test factory on 2026-12-05.
 
 ## Prerequisites
 
 - .NET SDK 10 (verified with 10.0.403).
 - PostgreSQL 16+ server and client binaries on `PATH` (`initdb`, `pg_ctl`, `psql`). Verified with PostgreSQL 18.4 from Homebrew (`brew install postgresql@18`).
-- `openssl`, for generating local keys.
+- `openssl` (for local keys).
 
-A PostgreSQL that is already running on port 5432 is never used: the script refuses that port.
+**The script never uses a PostgreSQL that already runs on port 5432.** It creates its own private cluster:
+- Location: `backend/.local/postgres` (git-ignored).
+- Address: listens only on `127.0.0.1:55432`.
+- Login: superuser `shahm_dev` with `trust` authentication.
+- Database: `shahm_local`.
+- It refuses port 5432 even if asked (`SHAHM_PG_PORT`). Overrides: `SHAHM_PG_PORT`, `SHAHM_PG_DATA`, `SHAHM_PG_USER`, `SHAHM_PG_DATABASE`.
 
-## From a clean checkout
+Keep only throwaway data in this cluster.
 
-Run from the repository root:
+## One-time setup (from a clean checkout, at the repository root)
 
 ```bash
-backend/scripts/local-postgres.sh up        # first run: initdb in backend/.local/postgres (git-ignored), start on 127.0.0.1:55432, create shahm_local
-backend/scripts/local-postgres.sh secrets   # sets any missing .NET user secrets: connection string, JWT signing key, fingerprint key (values never printed)
-backend/scripts/local-postgres.sh migrate   # dotnet tool restore + dotnet ef database update (AuthIdentityR1)
-backend/scripts/local-postgres.sh status    # shows the applied migrations and the number of Admins
+backend/scripts/local-postgres.sh up        # initdb + start on 127.0.0.1:55432 + create shahm_local
+backend/scripts/local-postgres.sh secrets   # set MISSING .NET user secrets: connection string, JWT key, fingerprint key (values never printed)
+backend/scripts/local-postgres.sh migrate   # dotnet tool restore + dotnet ef database update (AuthIdentityR1) against the script's cluster
 ```
 
-`up`, `secrets` and `migrate` are safe to repeat. The cluster uses `trust` authentication and listens on loopback only, so keep only throwaway data in it.
+Then create the local Admin (below).
+
+### Check the target database before writing anything
+
+| What | Connection it uses |
+|---|---|
+| `migrate` | Always the script's own connection: `Host=127.0.0.1;Port=55432;Username=shahm_dev;Database=shahm_local` |
+| The API and `bootstrap-admin` | The **user secret** `ConnectionStrings:Shahm` |
+
+`secrets` only **adds missing** values and prints `kept` for existing ones. So a connection string set earlier, for example to another PostgreSQL, stays in place. The API and bootstrap would then use a different database from the one `migrate` prepared.
+
+- `bootstrap-admin` prints `Target: host=… port=… database=… user=… environment=…` before asking for anything, and refuses if `--database` differs. Read that line.
+- If it does not show `127.0.0.1`, `55432`, `shahm_local`, point the secret at the local cluster. There is no password, so nothing secret is printed:
+
+  ```bash
+  dotnet user-secrets set --project backend/shahm/shahm.csproj "ConnectionStrings:Shahm" "Host=127.0.0.1;Port=55432;Username=shahm_dev;Database=shahm_local"
+  ```
+
+### Seeing the database in pgAdmin
+
+Register a **new** server in pgAdmin:
+- Host `127.0.0.1`, port `55432`.
+- Maintenance database `postgres`, user `shahm_dev`, no password.
+- The data is under `shahm_local` → schemas `auth`, `accounts`, `finance`, `tracking`, `system`.
+
+A server you already have registered on port 5432 is a **different** PostgreSQL. It does not contain this data, and the script never touches it.
+
+To confirm what a session is connected to, run:
+
+```sql
+SELECT inet_server_addr(), inet_server_port(), current_database(), current_user;
+```
+
+The cluster must be running for pgAdmin to connect (`local-postgres.sh status`).
 
 ## Create the local Admin (once per database)
 
@@ -29,45 +67,83 @@ backend/scripts/local-postgres.sh status    # shows the applied migrations and t
 ASPNETCORE_ENVIRONMENT=Development dotnet run --project backend/shahm/shahm.csproj --no-launch-profile -- bootstrap-admin --username shahm_admin --database shahm_local
 ```
 
-- The command prints the target host, port, database and environment, and refuses to run if `--database` does not match. It asks for the password twice without echoing it. In Development the `local-test` policy applies (15–128 characters, D-P53 proposal).
-- Repeating the command for the same username changes nothing. A different username is refused, because only the first Admin is bootstrapped.
-- **Repeat the bootstrap** whenever the database is recreated: after `local-postgres.sh reset --yes`, after deleting `backend/.local/`, or after dropping `shahm_local`. Restarting the cluster, re-running `migrate` or applying a new migration does **not** remove the Admin.
-- Never put the password in a command argument, a file in the repository, or chat.
+**Password input:**
+- The default is a hidden interactive prompt, entered twice and never echoed.
+- `--password-stdin` reads one line from standard input, for unattended use. Pipe it from a secret store, never from a literal in shell history.
+- A password is never accepted as an argument; unknown flags are refused.
 
-## Run the API
+**Policy:** in Development the `local-test` policy applies: 15–128 code points plus the local blocklist (a D-P53 proposal).
+
+**Repeating it:**
+- Repeating the command for the same username changes nothing and never changes the password.
+- A different username is refused, because only the first Admin is bootstrapped.
+- **Repeat the bootstrap** whenever the database is recreated: after `reset --yes`, after deleting `backend/.local/`, or after dropping `shahm_local`.
+- Restarting the cluster, re-running `migrate` or applying a new migration does **not** remove the Admin.
+
+## Repeatable operation
 
 ```bash
+backend/scripts/local-postgres.sh up        # start (also after a reboot); safe to repeat
+backend/scripts/local-postgres.sh status    # address, data dir, applied migrations, number of Admins
 dotnet run --project backend/shahm/shahm.csproj --launch-profile http
 ```
 
-This listens on **`http://localhost:5147`** in the Development environment. Health checks are at `/health/live` and `/health/ready`, and the OpenAPI document is at `/openapi/v1.json`.
+The `http` profile listens on **`http://localhost:5147`** in Development. Health checks are at `/health/live` and `/health/ready`, and OpenAPI is at `/openapi/v1.json`. The `https` profile adds `https://localhost:7185`.
 
 ### Browser portals: use the hostname `localhost` for both the page and the API
 
-- The refresh cookie is `__Host-shahm_refresh` with `Secure; HttpOnly; SameSite=Strict`. **Chrome accepts and sends a `Secure` cookie on `http://localhost`**, so no HTTPS is needed locally. This was verified in Google Chrome 158 on 2026-12-05: login, refresh, CSRF-rejected logout, logout, and refresh after logout.
-- The page and the API must be the **same site**. A page on `http://localhost:5173` calling `http://127.0.0.1:5147` signs in, but every refresh fails with `401 invalid_refresh_token`, because the browser withholds a `SameSite=Strict` cookie across sites. Use `http://localhost:5173` → `http://localhost:5147`.
-- The page Origin must be in `Auth:Browser:AllowedOrigins`. Development allows `http://localhost:5173` (the Vite default) and `http://127.0.0.1:5173`.
-- Browser requests use `credentials: 'include'`. Refresh and logout also send `X-Shahm-Csrf: 1`. Keep the access token in memory only.
-- Other browsers were not verified. If one refuses `Secure` cookies on `http://localhost`, use the launch profile `https` (`https://localhost:7185`, after `dotnet dev-certs https --trust`) and add the page's HTTPS origin to `AllowedOrigins`. That path has not been verified.
+- **The cookie:** the refresh cookie is `__Host-shahm_refresh` (`Secure; HttpOnly; SameSite=Strict`).
+  - **Verified in Google Chrome 158 on 2026-12-05** (headless, throwaway profile): Chrome accepts and sends a `Secure` cookie on `http://localhost`. Login, refresh, CSRF-rejected logout, logout and refresh after logout all behaved as specified, and the cookie was invisible to JavaScript.
+  - Other browsers were not verified.
+- **Same site:** the page and the API must be on the **same site**. A page on `http://localhost:5173` calling `http://127.0.0.1:5147` signs in, but every refresh fails with `401 invalid_refresh_token`, because the `SameSite=Strict` cookie is withheld across sites. Use `http://localhost:5173` → `http://localhost:5147`.
+- **Allowed origins:** the page `Origin` must be in `Auth:Browser:AllowedOrigins`. Development allows `http://localhost:5173`, `http://127.0.0.1:5173` (Vite default), `http://localhost:5199` and `http://127.0.0.1:5199`.
+  - An allowed `127.0.0.1` origin passes the Origin check, but its cookie still fails the same-site rule against a `localhost` API.
+- **Requests:** browser requests use `credentials: 'include'`. Refresh and logout also send `X-Shahm-Csrf: 1`. Keep the access token in memory only.
+- **Unverified fallback:** if a browser refuses `Secure` cookies on `http://localhost`, use the `https` profile (after `dotnet dev-certs https --trust`) and add the page's HTTPS origin to `AllowedOrigins` in user secrets.
 
-## Integration tests
+## Integration tests (safe target)
 
 ```bash
-eval "$(backend/scripts/local-postgres.sh test-env)"   # SHAHM_TEST_POSTGRES → the cluster's postgres database
+eval "$(backend/scripts/local-postgres.sh test-env)"   # SHAHM_TEST_POSTGRES → the local cluster's `postgres` database
 cd backend && dotnet test --project tests/Integration/Shahm.IntegrationTests.csproj
 ```
 
-Each test class creates a database named `shahm_it_<random>`, migrates it and drops it afterwards. `shahm_local` is not touched. Set `SHAHM_TEST_DUMP_ERRORS=1` to print server-side errors.
+- **What the tests need:** `SHAHM_TEST_POSTGRES` must be an **admin connection to a disposable instance**.
+- **What they do:** each test class creates `shahm_it_<random>`, migrates it and drops it with `FORCE` afterwards. `shahm_local` is not touched. Never point the variable at a server holding data you care about.
+- **Debugging:** set `SHAHM_TEST_DUMP_ERRORS=1` to print server-side errors.
+- **Since R2 the migrations need PostGIS.** The Homebrew cluster from `local-postgres.sh` has no PostGIS, so R2 migrations and the tests fail there (`extension "postgis" is not available`). Use the Docker target below.
+
+### PostGIS test target (Docker)
+
+Used for the R2 verification on 2026-12-05: image `postgis/postgis:18-3.6` (PostgreSQL 18.6, PostGIS 3.6.4), platform `linux/amd64` (the image has no arm64 build; on Apple Silicon it runs under emulation), bound to loopback port 55433, so the clusters on 5432 and 55432 are untouched. Trust authentication on loopback, throwaway data only.
+
+```bash
+docker pull --platform linux/amd64 postgis/postgis:18-3.6
+docker run -d --platform linux/amd64 --name shahm-pg-postgis-test \
+  -p 127.0.0.1:55433:5432 -e POSTGRES_USER=shahm_test -e POSTGRES_HOST_AUTH_METHOD=trust \
+  postgis/postgis:18-3.6
+psql -X -h 127.0.0.1 -p 55433 -U shahm_test -d postgres -c 'CREATE EXTENSION IF NOT EXISTS postgis; SELECT postgis_full_version();'
+
+export SHAHM_TEST_POSTGRES="Host=127.0.0.1;Port=55433;Username=shahm_test;Database=postgres"
+cd backend && dotnet test --project tests/Integration/Shahm.IntegrationTests.csproj
+```
+
+Remove it when done: `docker rm -f shahm-pg-postgis-test`. To run the API locally against PostGIS, point `ConnectionStrings:Shahm` at a database in this container (for example `Host=127.0.0.1;Port=55433;Database=shahm_local;Username=shahm_test`) and apply the migrations with `dotnet ef database update` as before.
 
 ## Reverse proxies (`Network:TrustedProxies`)
 
-- **Default (empty): forwarded headers are ignored.** `X-Forwarded-For` and `X-Forwarded-Proto` from any client have no effect, and the login/refresh rate limits use the real TCP peer address. This is the correct setting for local runs and for any deployment where clients connect directly.
-- Behind a reverse proxy or load balancer, list the **exact IP addresses of the immediate proxies**, for example `"Network": { "TrustedProxies": [ "10.0.0.5" ] }`. Only requests whose TCP peer is one of those addresses may set the client address and scheme, and only the last (proxy-appended) `X-Forwarded-For` entry is used (`ForwardLimit = 1`). Host names and CIDR ranges are rejected at startup. The middleware runs first, so the trusted values reach HSTS, CORS, rate limiting and authentication.
-- If the proxy itself sits behind another proxy, or its address changes, the setting has to be revisited. Do not widen it to a range without a separate decision.
+- **Default (empty): forwarded headers are ignored.** `X-Forwarded-For` and `X-Forwarded-Proto` have no effect, and the login/refresh limits use the TCP peer address. This is correct locally and wherever clients connect directly.
+- **Behind a reverse proxy or load balancer:** list the **exact IPs of the immediate proxies**, for example `"Network": { "TrustedProxies": [ "10.0.0.5" ] }`.
+  - Only requests whose TCP peer is one of them may set the client address and scheme, and only the last entry is used (`ForwardLimit = 1`).
+  - Host names and CIDR ranges stop startup.
+  - The middleware runs first in the pipeline.
+- If the proxy chain or its address changes, revisit the setting. Do not widen it to a range without a separate decision.
 
-## Stop or reset
+## Destructive local reset
 
 ```bash
-backend/scripts/local-postgres.sh down          # stop; data kept
-backend/scripts/local-postgres.sh reset --yes   # delete the cluster; then up, migrate, and bootstrap the Admin again
+backend/scripts/local-postgres.sh down          # stop; data kept (not destructive)
+backend/scripts/local-postgres.sh reset --yes   # DELETES backend/.local/postgres and every local database in it
 ```
+
+After `reset`, run `up`, `migrate` and the Admin bootstrap again. User secrets are kept.

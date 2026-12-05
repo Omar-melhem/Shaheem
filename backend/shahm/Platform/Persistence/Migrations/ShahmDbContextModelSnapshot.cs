@@ -3,6 +3,7 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using NetTopologySuite.Geometries;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using Shahm.Platform.Persistence;
 
@@ -20,6 +21,7 @@ namespace Shahm.Platform.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "postgis");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -206,6 +208,288 @@ namespace Shahm.Platform.Persistence.Migrations
                             t.HasCheckConstraint("ck_captains_rating_metadata", "(admin_rating IS NULL AND rated_at IS NULL AND rated_by_user_id IS NULL) OR (admin_rating IS NOT NULL AND rated_at IS NOT NULL AND rated_by_user_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_captains_rating_range", "admin_rating IS NULL OR (admin_rating >= 0 AND admin_rating <= 5)");
+                        });
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Accounts.Domain.Merchant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CategoryCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("category_code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("StoreName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("store_name");
+
+                    b.Property<string>("StorePhoneNumber")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("store_phone_number");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_merchants");
+
+                    b.HasIndex("CategoryCode")
+                        .HasDatabaseName("ix_merchants_category_code");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("ix_merchants_created_by_user_id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_merchants_user");
+
+                    b.ToTable("merchants", "accounts", t =>
+                        {
+                            t.HasCheckConstraint("ck_merchants_store_name_not_blank", "btrim(store_name) <> ''");
+
+                            t.HasCheckConstraint("ck_merchants_store_phone", "store_phone_number ~ '^[0-9]{10}$'");
+                        });
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Accounts.Domain.MerchantPickupLocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("area_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("MerchantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("merchant_id");
+
+                    b.Property<Point>("PickupPoint")
+                        .IsRequired()
+                        .HasColumnType("geography(Point,4326)")
+                        .HasColumnName("pickup_point");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_merchant_pickup_locations");
+
+                    b.HasAlternateKey("Id", "MerchantId")
+                        .HasName("uq_merchant_pickups_id_merchant");
+
+                    b.HasIndex("AreaId")
+                        .HasDatabaseName("ix_merchant_pickups_area_id");
+
+                    b.HasIndex("MerchantId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_merchant_pickups_merchant");
+
+                    b.HasIndex("UpdatedByUserId")
+                        .HasDatabaseName("ix_merchant_pickup_locations_updated_by_user_id");
+
+                    b.ToTable("merchant_pickup_locations", "accounts", t =>
+                        {
+                            t.HasCheckConstraint("ck_merchant_pickups_coordinates", "ST_X(pickup_point::geometry) BETWEEN -180 AND 180 AND ST_Y(pickup_point::geometry) BETWEEN -90 AND 90");
+
+                            t.HasCheckConstraint("ck_merchant_pickups_not_null_island", "NOT (ST_X(pickup_point::geometry) = 0 AND ST_Y(pickup_point::geometry) = 0)");
+                        });
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Catalogue.Domain.Area", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AdminNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("admin_notes");
+
+                    b.PrimitiveCollection<string[]>("Aliases")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("aliases")
+                        .HasDefaultValueSql("'{}'::text[]");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("GovernorateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("governorate_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_en");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("normalized_name")
+                        .HasComputedColumnSql("reference.normalize_area_name(name_ar)", true)
+                        .UseCollation("C");
+
+                    b.Property<Guid?>("ParentAreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_area_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_areas");
+
+                    b.HasAlternateKey("Id", "GovernorateId")
+                        .HasName("uq_areas_id_governorate");
+
+                    b.HasIndex("ParentAreaId")
+                        .HasDatabaseName("ix_areas_parent_area_id");
+
+                    b.HasIndex("ParentAreaId", "GovernorateId")
+                        .HasDatabaseName("ix_areas_parent_area_id_governorate_id");
+
+                    b.HasIndex("GovernorateId", "ParentAreaId", "NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("uq_areas_scoped_normalized_name");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("GovernorateId", "ParentAreaId", "NormalizedName"), false);
+
+                    b.ToTable("areas", "reference", t =>
+                        {
+                            t.HasCheckConstraint("ck_areas_name_not_blank", "btrim(name_ar) <> ''");
+
+                            t.HasCheckConstraint("ck_areas_not_own_parent", "parent_area_id IS NULL OR parent_area_id <> id");
+                        });
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Catalogue.Domain.Governorate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_en");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_governorates");
+
+                    b.ToTable("governorates", "reference", t =>
+                        {
+                            t.HasCheckConstraint("ck_governorates_name_not_blank", "btrim(name_ar) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Catalogue.Domain.MerchantCategory", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("code");
+
+                    b.Property<bool>("IsSelectable")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_selectable");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.HasKey("Code")
+                        .HasName("pk_merchant_categories");
+
+                    b.HasIndex("SortOrder")
+                        .IsUnique()
+                        .HasDatabaseName("uq_merchant_categories_sort_order");
+
+                    b.ToTable("merchant_categories", "reference", t =>
+                        {
+                            t.HasCheckConstraint("ck_merchant_categories_code", "code ~ '^[a-z][a-z0-9_]*$'");
                         });
                 });
 
@@ -541,6 +825,79 @@ namespace Shahm.Platform.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Shahm.Modules.Pricing.Domain.MerchantAreaCoverage", b =>
+                {
+                    b.Property<Guid>("MerchantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("merchant_id");
+
+                    b.Property<Guid>("AreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("area_id");
+
+                    b.Property<DateTimeOffset>("EnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enabled_at");
+
+                    b.Property<Guid>("EnabledByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("enabled_by_user_id");
+
+                    b.HasKey("MerchantId", "AreaId")
+                        .HasName("pk_merchant_area_coverage");
+
+                    b.HasIndex("AreaId")
+                        .HasDatabaseName("ix_merchant_area_coverage_area_id");
+
+                    b.HasIndex("EnabledByUserId")
+                        .HasDatabaseName("ix_merchant_area_coverage_enabled_by_user_id");
+
+                    b.ToTable("merchant_area_coverage", "pricing");
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Pricing.Domain.MerchantAreaPrice", b =>
+                {
+                    b.Property<Guid>("MerchantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("merchant_id");
+
+                    b.Property<Guid>("AreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("area_id");
+
+                    b.Property<long>("DeliveryFeeFils")
+                        .HasColumnType("bigint")
+                        .HasColumnName("delivery_fee_fils");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.HasKey("MerchantId", "AreaId")
+                        .HasName("pk_merchant_area_prices");
+
+                    b.HasIndex("AreaId")
+                        .HasDatabaseName("ix_merchant_area_prices_area_id");
+
+                    b.HasIndex("UpdatedByUserId")
+                        .HasDatabaseName("ix_merchant_area_prices_updated_by_user_id");
+
+                    b.ToTable("merchant_area_prices", "pricing", t =>
+                        {
+                            t.HasCheckConstraint("ck_merchant_area_prices_fee_positive", "delivery_fee_fils > 0");
+
+                            t.HasCheckConstraint("ck_merchant_area_prices_fee_step", "delivery_fee_fils % 500 = 0");
+                        });
+                });
+
             modelBuilder.Entity("Shahm.Modules.Tracking.Domain.CaptainAvailability", b =>
                 {
                     b.Property<Guid>("CaptainUserId")
@@ -781,6 +1138,70 @@ namespace Shahm.Platform.Persistence.Migrations
                         .HasConstraintName("fk_captains_profile");
                 });
 
+            modelBuilder.Entity("Shahm.Modules.Accounts.Domain.Merchant", b =>
+                {
+                    b.HasOne("Shahm.Modules.Catalogue.Domain.MerchantCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_merchants_category");
+
+                    b.HasOne("Shahm.Modules.Identity.Domain.ShahmUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchants_created_by");
+
+                    b.HasOne("Shahm.Modules.Identity.Domain.ShahmUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchants_user");
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Accounts.Domain.MerchantPickupLocation", b =>
+                {
+                    b.HasOne("Shahm.Modules.Catalogue.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchant_pickups_area");
+
+                    b.HasOne("Shahm.Modules.Accounts.Domain.Merchant", null)
+                        .WithMany()
+                        .HasForeignKey("MerchantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchant_pickups_merchant");
+
+                    b.HasOne("Shahm.Modules.Identity.Domain.ShahmUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchant_pickups_updated_by");
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Catalogue.Domain.Area", b =>
+                {
+                    b.HasOne("Shahm.Modules.Catalogue.Domain.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_areas_governorate");
+
+                    b.HasOne("Shahm.Modules.Catalogue.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("ParentAreaId", "GovernorateId")
+                        .HasPrincipalKey("Id", "GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_areas_parent_within_governorate");
+                });
+
             modelBuilder.Entity("Shahm.Modules.Finance.Domain.Wallet", b =>
                 {
                     b.HasOne("Shahm.Modules.Accounts.Domain.Captain", null)
@@ -844,6 +1265,54 @@ namespace Shahm.Platform.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_username_reservations_user");
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Pricing.Domain.MerchantAreaCoverage", b =>
+                {
+                    b.HasOne("Shahm.Modules.Catalogue.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchant_area_coverage_area");
+
+                    b.HasOne("Shahm.Modules.Identity.Domain.ShahmUser", null)
+                        .WithMany()
+                        .HasForeignKey("EnabledByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchant_area_coverage_enabled_by");
+
+                    b.HasOne("Shahm.Modules.Accounts.Domain.Merchant", null)
+                        .WithMany()
+                        .HasForeignKey("MerchantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchant_area_coverage_merchant");
+                });
+
+            modelBuilder.Entity("Shahm.Modules.Pricing.Domain.MerchantAreaPrice", b =>
+                {
+                    b.HasOne("Shahm.Modules.Catalogue.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchant_area_prices_area");
+
+                    b.HasOne("Shahm.Modules.Accounts.Domain.Merchant", null)
+                        .WithMany()
+                        .HasForeignKey("MerchantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchant_area_prices_merchant");
+
+                    b.HasOne("Shahm.Modules.Identity.Domain.ShahmUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_merchant_area_prices_updated_by");
                 });
 
             modelBuilder.Entity("Shahm.Modules.Tracking.Domain.CaptainAvailability", b =>

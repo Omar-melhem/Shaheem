@@ -57,10 +57,32 @@ The design counts (32 + 6) are unchanged except for the proposed `auth.username_
 
 Applied to a fresh database and re-applied as a no-op (the migration history is checked). `dotnet ef migrations has-pending-model-changes` reports no drift. 53 integration tests ran against PostgreSQL 18.4, each test class on a newly migrated database. See [`../quality/VERIFICATION.md`](../quality/VERIFICATION.md).
 
+## 2026-12-05 — second migration `CatalogueMerchantsPricingR2` (Catalogue, Merchants, pricing)
+
+Task record: [`../changes/2026-12-05-backend-implementation-r2.md`](../changes/2026-12-05-backend-implementation-r2.md). Migration `20261205130632_CatalogueMerchantsPricingR2`, additive on R1 (R1 and its reviewed SQL unchanged). Reviewed idempotent SQL: `backend/shahm/Platform/Persistence/Migrations/sql/CatalogueMerchantsPricingR2.idempotent.sql`. Editable diagram: [`erd/SHAHM_DATABASE_IMPLEMENTED_2026-12-05_R2-catalogue.drawio`](erd/SHAHM_DATABASE_IMPLEMENTED_2026-12-05_R2-catalogue.drawio).
+
+| Change | Reason |
+|---|---|
+| **Implemented** 7 designed tables: `reference.governorates`, `areas`, `merchant_categories`; `accounts.merchants`, `merchant_pickup_locations`; `pricing.merchant_area_prices`, `merchant_area_coverage` | Catalogue, Merchant provisioning, coverage and prices (D-A94, D-A95, D-A100) |
+| **Extension** `postgis` (3.6); `pickup_point geography(Point,4326)` | Exact pickup coordinates (D-A94). The hosting database needs PostGIS before this migration |
+| **Added** `reference.areas.normalized_name` (stored generated) + function `reference.normalize_area_name` | Sibling-scoped uniqueness after the R4.1 normalization, enforced in the database |
+| **Added** trigger `trg_areas_single_level` + function `reference.areas_enforce_single_level` | One child level only (area → subdivision) |
+| **Changed** `merchant_categories`: `code` PK, `sort_order`, `is_selectable`; no `name_en`. `merchants.category_code` nullable | Stable codes; legacy codes and missing values from existing data are preserved but not selectable |
+| **Seeded** 4 selectable + 6 legacy categories, idempotently | Owner list, 2026-11-27 (`web_frontend/src/domain/types.ts`); no decision ID in the register (discrepancy recorded in `OPEN_QUESTIONS.md`) |
+| **Added** `created_at`/`updated_at` on catalogue tables; length limits (names 100, notes 1000) | Audit-friendly rows and bounded inputs |
+| **Still deferred** `captains.work_governorate_id` | Guarded: no approved rule for who sets it or what it restricts |
+| **Constraints** as listed in [`RELATIONSHIPS_AND_CONSTRAINTS.md` → Implemented R2](RELATIONSHIPS_AND_CONSTRAINTS.md#implemented-r2-cataloguemerchantspricingr2) | 14 new FKs, all RESTRICT (35 in total); composite parent FK; E4 alternate key on pickup points |
+
+The ERD generator now reads types with `format_type`, so `numeric(3,2)`, `varchar(n)`, `text[]` and `geography(Point,4326)` render exactly; the R1 diagram was regenerated and changed in one cell (`admin_rating numeric` → `numeric(3,2)`).
+
+### Verification
+
+Clean migrate to R2, upgrade R1 → R2 with R1 fixture rows (preserved), down to R1 and up again, and the reviewed SQL applied twice (idempotent) all ran on PostgreSQL 18.6 + PostGIS 3.6.4 (`postgis/postgis:18-3.6`, linux/amd64, disposable Docker container on 127.0.0.1:55433). The SQL-upgraded and EF-migrated schemas match in `pg_dump --schema-only` (apart from whitespace inside the two function bodies and the random `\restrict` tokens pg_dump writes). `dotnet ef migrations has-pending-model-changes` reports no drift. See [`../quality/VERIFICATION.md`](../quality/VERIFICATION.md).
+
 ## Implementation status
 
 | Item | Status |
 |---|---|
-| PostgreSQL schema / migrations | **R1 only**: `AuthIdentityR1` (16 tables), applied to disposable local/test databases. No production migration |
-| Seed/reference data | None; the owner enters governorates/areas manually (no official list invented) |
+| PostgreSQL schema / migrations | **R1 + R2**: `AuthIdentityR1` (16 tables) and `CatalogueMerchantsPricingR2` (+7 tables, PostGIS), applied to disposable local/test databases only. No hosted or production migration |
+| Seed/reference data | Roles (R1) and Merchant categories (R2, 4 selectable + 6 legacy). Governorates and areas: none; the owner enters them manually (no official list invented) |
 | Legacy data migration (web prototype localStorage → DB) | Not applicable yet; the prototype's saved data is browser-only demo data |
